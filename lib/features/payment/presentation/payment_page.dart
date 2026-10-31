@@ -8,6 +8,8 @@ import '../../../core/widgets/primary_button.dart';
 import '../../../core/widgets/user_avatar.dart';
 import '../../identity_verification/presentation/widgets/verification_progress.dart';
 import '../../contract/services/contract_pdf_service.dart';
+import '../../contract/data/contract_detail_data.dart';
+import '../../contract/data/repositories/contract_repository.dart';
 import '../domain/enums/payment_method.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../bloc/payment_bloc.dart';
@@ -36,6 +38,53 @@ class _PaymentPageState extends State<PaymentPage> with WidgetsBindingObserver {
   PaymentModel? _displayPayment;
   bool _hasLoaded = false;
   bool _explicitCheck = false;
+  bool _isLoadingPdf = false;
+
+  Future<void> _viewSignedContract() async {
+    if (_isLoadingPdf) return;
+    setState(() => _isLoadingPdf = true);
+
+    final contractId = widget.contract.contractId;
+    try {
+      final json = await ContractRepository().getContractById(contractId);
+      if (!mounted) return;
+
+      final refreshedContract =
+          ContractDetailData.fromJson(json, contractId).contract;
+
+      if (!refreshedContract.requiresSignedPdf ||
+          refreshedContract.signedPdfAvailable != true) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Hợp đồng chưa có bản ký lưu trên hệ thống.'),
+          ),
+        );
+        return;
+      }
+
+      await context.push('/contract/preview', extra: refreshedContract);
+    } on FormatException {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Dữ liệu hợp đồng không hợp lệ. Vui lòng tải lại.'),
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Không thể tải bản hợp đồng đã ký. Vui lòng kiểm tra kết nối mạng và thử lại.',
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isLoadingPdf = false);
+      }
+    }
+  }
 
   void _checkExplicitly(PaymentModel payment) {
     _explicitCheck = true;
@@ -685,23 +734,34 @@ class _PaymentPageState extends State<PaymentPage> with WidgetsBindingObserver {
           ),
           const SizedBox(width: 8),
           GestureDetector(
-            onTap: () {
-              context.push('/contract/preview', extra: widget.contract);
-            },
+            onTap: _isLoadingPdf ? null : _viewSignedContract,
             child: Row(
               children: [
                 AppText(
                   'Xem bản ký',
-                  color: Theme.of(context).colorScheme.primary,
+                  color:
+                      _isLoadingPdf
+                          ? Theme.of(context).colorScheme.outline
+                          : Theme.of(context).colorScheme.primary,
                   fontWeight: FontWeight.w600,
                   fontSize: 12,
                 ),
-                SizedBox(width: 2),
-                Icon(
-                  Icons.open_in_new,
-                  color: Theme.of(context).colorScheme.primary,
-                  size: 14,
-                ),
+                const SizedBox(width: 2),
+                if (_isLoadingPdf)
+                  SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
+                  )
+                else
+                  Icon(
+                    Icons.open_in_new,
+                    color: Theme.of(context).colorScheme.primary,
+                    size: 14,
+                  ),
               ],
             ),
           ),
