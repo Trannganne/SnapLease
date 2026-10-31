@@ -8,6 +8,7 @@ class Branch {
   final String? email;
   final String? description;
   final GeoCoordinates? coordinates;
+  final bool isApproximate;
 
   const Branch({
     required this.id,
@@ -17,7 +18,19 @@ class Branch {
     this.email,
     this.description,
     this.coordinates,
+    this.isApproximate = false,
   });
+
+  Branch copyWith({GeoCoordinates? coordinates, bool? isApproximate}) => Branch(
+    id: id,
+    name: name,
+    address: address,
+    phone: phone,
+    email: email,
+    description: description,
+    coordinates: coordinates ?? this.coordinates,
+    isApproximate: isApproximate ?? this.isApproximate,
+  );
 
   factory Branch.fromJson(Map<String, dynamic> json) {
     return Branch(

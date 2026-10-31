@@ -11,6 +11,7 @@ import '../../catalog/data/catalog_repository.dart';
 import '../domain/branch_repository.dart';
 import '../data/branch_location_service.dart';
 import '../data/branch_directions.dart';
+import '../data/mapbox_geocoding_service.dart';
 import 'branch_cubit.dart';
 import 'branch_choice_tile.dart';
 
@@ -19,6 +20,7 @@ class BranchMapCard extends StatelessWidget {
   final BranchRepository? repository;
   final BranchLocationService? locationService;
   final BranchDirections? directions;
+  final BranchGeocoder? geocoder;
   final bool enabled;
   final String token;
   const BranchMapCard({
@@ -27,6 +29,7 @@ class BranchMapCard extends StatelessWidget {
     this.repository,
     this.locationService,
     this.directions,
+    this.geocoder,
     this.enabled = const bool.fromEnvironment('MAPBOX_ENABLED'),
     this.token = const String.fromEnvironment('MAPBOX_ACCESS_TOKEN'),
   });
@@ -47,6 +50,11 @@ class BranchMapCard extends StatelessWidget {
           (_) => BranchCubit(
             repository: repository ?? CatalogRepository(),
             locationService: locationService ?? DeviceBranchLocationService(),
+            geocoder:
+                geocoder ??
+                (validToken(token)
+                    ? MapboxGeocodingService(token: token)
+                    : null),
             selectedId: branchId,
           )..load(),
       child: _BranchMapPanel(
@@ -107,6 +115,8 @@ class _BranchMapPanel extends StatelessWidget {
                                 subtitle:
                                     branch.coordinates == null
                                         ? 'Chưa có tọa độ'
+                                        : branch.isApproximate
+                                        ? 'Vị trí ước lượng theo tên đường'
                                         : state.location == null
                                         ? null
                                         : '${state.location!.distanceKmTo(branch.coordinates!).toStringAsFixed(1)} km đường thẳng ước tính',
@@ -159,11 +169,6 @@ class _BranchMapPanel extends StatelessWidget {
               message:
                   'Chưa có cấu hình bản đồ hợp lệ. Bạn vẫn có thể xem danh sách chi nhánh.',
             )
-          else if (valid.isEmpty)
-            const _MapFallback(
-              message:
-                  'Các chi nhánh chưa có tọa độ đã xác minh. Bạn vẫn xem được tên và địa chỉ.',
-            )
           else
             ClipRRect(
               borderRadius: BorderRadius.circular(AppSizes.borderRadius),
@@ -179,7 +184,40 @@ class _BranchMapPanel extends StatelessWidget {
                 ),
               ),
             ),
+          if (state.geocoding)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 4),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                  SizedBox(width: AppSizes.spacingS),
+                  AppText(
+                    'Đang xác định vị trí chi nhánh từ địa chỉ...',
+                    fontSize: 12,
+                  ),
+                ],
+              ),
+            )
+          else if (valid.isEmpty && !state.loading && state.error == null)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: AppSizes.spacingS),
+              child: AppText(
+                'Bản đồ đang hoạt động. Chưa xác định được vị trí chi nhánh trên bản đồ; bạn vẫn xem được địa chỉ chi tiết bên dưới.',
+                fontSize: 12,
+              ),
+            ),
           if (!state.loading && state.error == null) ...[
+            if (!state.geocoding &&
+                valid.isNotEmpty &&
+                valid.length < state.branches.length)
+              const AppText(
+                'Một số chi nhánh chưa xác định được vị trí đáng tin cậy trên bản đồ; địa chỉ vẫn hiển thị trong danh sách.',
+                fontSize: 12,
+              ),
             if (state.selected case final Branch selected)
               Padding(
                 padding: const EdgeInsets.only(top: AppSizes.spacingS),
@@ -192,30 +230,52 @@ class _BranchMapPanel extends StatelessWidget {
                       const AppText(
                         'Chi nhánh này chưa có tọa độ.',
                         fontSize: 12,
+                      )
+                    else if (selected.isApproximate)
+                      const Padding(
+                        padding: EdgeInsets.only(top: 2, bottom: 4),
+                        child: AppText(
+                          'Vị trí ước lượng – chưa xác minh số nhà',
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     if (state.location != null && selected.coordinates != null)
                       AppText(
-                        '${state.location!.distanceKmTo(selected.coordinates!).toStringAsFixed(1)} km đường thẳng ước tính',
+                        selected.isApproximate
+                            ? '~${state.location!.distanceKmTo(selected.coordinates!).toStringAsFixed(1)} km đường thẳng (vị trí ước lượng)'
+                            : '${state.location!.distanceKmTo(selected.coordinates!).toStringAsFixed(1)} km đường thẳng ước tính',
                         fontSize: 12,
                       ),
                     if (selected.coordinates != null)
                       TextButton.icon(
                         icon: const Icon(Icons.directions_outlined),
                         label: const Text('Mở ứng dụng chỉ đường'),
-                        onPressed: () async {
-                          final opened = await directions.open(
-                            selected.coordinates!,
-                          );
-                          if (!opened && context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text(
-                                  'Không mở được ứng dụng chỉ đường.',
-                                ),
-                              ),
-                            );
-                          }
-                        },
+                        onPressed:
+                            selected.isApproximate
+                                ? () {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text(
+                                        'Vị trí chi nhánh chỉ là ước lượng theo tên đường, chưa có số nhà để chỉ đường chính xác.',
+                                      ),
+                                    ),
+                                  );
+                                }
+                                : () async {
+                                  final opened = await directions.open(
+                                    selected.coordinates!,
+                                  );
+                                  if (!opened && context.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text(
+                                          'Không mở được ứng dụng chỉ đường.',
+                                        ),
+                                      ),
+                                    );
+                                  }
+                                },
                       ),
                   ],
                 ),
@@ -348,16 +408,28 @@ class _NativeBranchMapState extends State<_NativeBranchMap> {
 
   mb.Point _point(GeoCoordinates c) =>
       mb.Point(coordinates: mb.Position(c.longitude, c.latitude));
+  static const _defaultCenter = GeoCoordinates(
+    10.7769,
+    106.7009,
+  ); // TP. Hồ Chí Minh
   GeoCoordinates get _center {
     if (widget.focusLocation && widget.location != null) {
       return widget.location!;
     }
-    return widget.branches
-        .firstWhere(
-          (b) => b.id == widget.selectedId,
-          orElse: () => widget.branches.first,
-        )
-        .coordinates!;
+    final selected = widget.branches.where(
+      (b) => b.id == widget.selectedId && b.coordinates != null,
+    );
+    if (selected.isNotEmpty) {
+      return selected.first.coordinates!;
+    }
+    final anyWithCoords = widget.branches.where((b) => b.coordinates != null);
+    if (anyWithCoords.isNotEmpty) {
+      return anyWithCoords.first.coordinates!;
+    }
+    if (widget.location != null) {
+      return widget.location!;
+    }
+    return _defaultCenter;
   }
 
   void _sync() {
@@ -388,17 +460,20 @@ class _NativeBranchMapState extends State<_NativeBranchMap> {
         _ids.clear();
         final colors = Theme.of(context).colorScheme;
         for (final branch in widget.branches) {
+          final isSelected = branch.id == widget.selectedId;
+          final isApprox = branch.isApproximate;
           final annotation = await manager.create(
             mb.CircleAnnotationOptions(
               geometry: _point(branch.coordinates!),
               circleColor:
-                  (branch.id == widget.selectedId
-                          ? colors.secondary
-                          : colors.primary)
-                      .toARGB32(),
-              circleRadius: branch.id == widget.selectedId ? 10 : 7,
+                  isApprox
+                      ? (isSelected ? colors.tertiary : colors.outline)
+                          .toARGB32()
+                      : (isSelected ? colors.secondary : colors.primary)
+                          .toARGB32(),
+              circleRadius: isSelected ? 10 : 7,
               circleStrokeColor: colors.surface.toARGB32(),
-              circleStrokeWidth: 2,
+              circleStrokeWidth: isApprox ? 1.5 : 2,
             ),
           );
           if (!mounted || epoch != _epoch) return;
