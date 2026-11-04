@@ -94,7 +94,7 @@ class _AccountPageState extends State<AccountPage>
                         isLabelVisible: count > 0,
                         label: Text('$count'),
                         child: Icon(
-                          Icons.shopping_cart_outlined,
+                          Icons.shopping_bag,
                           color: colorScheme.onSurface,
                         ),
                       ),

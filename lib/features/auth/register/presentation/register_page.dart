@@ -230,10 +230,12 @@ class _RegisterViewState extends State<RegisterView> {
                                   color: Color(0xFF444654),
                                 ),
                                 const SizedBox(width: 4),
-                                const AppText(
-                                  'Mật khẩu từ 8–128 ký tự, gồm chữ hoa, thường, số và ký tự đặc biệt.',
-                                  fontSize: 11,
-                                  color: Color(0xFF444654),
+                                const Expanded(
+                                  child: AppText(
+                                    'Mật khẩu phải có ít nhất 8 ký tự, bao gồm chữ hoa, chữ thường, số và ký tự đặc biệt.',
+                                    color: Color(0xFF444654),
+                                    fontSize: 11,
+                                  ),
                                 ),
                               ],
                             ),
