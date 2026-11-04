@@ -119,5 +119,7 @@ class ChatStatus {
 
 class ChatFailure implements Exception {
   final String message;
-  const ChatFailure(this.message);
+  final String? code;
+  final int? statusCode;
+  const ChatFailure(this.message, {this.code, this.statusCode});
 }

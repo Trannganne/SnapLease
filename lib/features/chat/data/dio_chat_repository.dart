@@ -101,10 +101,14 @@ class DioChatRepository implements ChatRepository {
                       ChatProduct.fromJson(Map<String, dynamic>.from(e as Map)),
                 )
                 .toList(),
-        sources: (data['sources'] as List).cast<String>(),
+        sources: List<String>.from(data['sources'] as List),
       );
     } on DioException catch (error) {
       throw _failure(error);
+    } on FormatException {
+      throw const ChatFailure('AI chưa trả về câu trả lời hợp lệ.');
+    } on TypeError {
+      throw const ChatFailure('AI chưa trả về câu trả lời hợp lệ.');
     }
   }
 
@@ -162,11 +166,13 @@ class DioChatRepository implements ChatRepository {
   ChatFailure _failure(DioException error) {
     if (error.response?.statusCode == 401 ||
         error.response?.statusCode == 403) {
-      return const ChatFailure(
+      return ChatFailure(
         'Phiên đăng nhập không hợp lệ. Vui lòng đăng nhập lại.',
+        statusCode: error.response?.statusCode,
       );
     }
     if (error.type == DioExceptionType.receiveTimeout ||
+        error.type == DioExceptionType.sendTimeout ||
         error.type == DioExceptionType.connectionTimeout) {
       return const ChatFailure(
         'Phản hồi quá thời gian. Yêu cầu không được tự gửi lại.',
@@ -178,7 +184,13 @@ class DioChatRepository implements ChatRepository {
       );
     }
     final body = error.response?.data;
-    if (body is Map && body['loi'] is String) return ChatFailure(body['loi']);
+    if (body is Map && body['loi'] is String) {
+      return ChatFailure(
+        body['loi'],
+        code: body['code'] is String ? body['code'] as String : null,
+        statusCode: error.response?.statusCode,
+      );
+    }
     return const ChatFailure(
       'Không kết nối được trợ lý. Bạn vẫn có thể dùng các chức năng khác.',
     );

@@ -89,7 +89,11 @@ class ChatCubit extends Cubit<ChatState> {
 
   Future<void> send(String text) async {
     text = text.trim();
-    if (state.sending || !state.enabled || _account == null || text.isEmpty) {
+    if (state.loading ||
+        state.sending ||
+        !state.enabled ||
+        _account == null ||
+        text.isEmpty) {
       return;
     }
     if (text.length > 1200) {
@@ -119,8 +123,17 @@ class ChatCubit extends Cubit<ChatState> {
       if (_current(version)) emit(ChatState(messages: complete, enabled: true));
     } catch (error) {
       if (_current(version)) {
+        final unavailable =
+            error is ChatFailure &&
+            (error.statusCode == 401 ||
+                error.statusCode == 403 ||
+                error.code == 'CHAT_DISABLED');
         emit(
-          ChatState(messages: messages, enabled: true, error: _message(error)),
+          ChatState(
+            messages: messages,
+            enabled: !unavailable,
+            error: _message(error),
+          ),
         );
       }
     }
@@ -130,13 +143,14 @@ class ChatCubit extends Cubit<ChatState> {
     final account = _account;
     if (account == null) return;
     final enabled = state.enabled;
+    final reason = enabled ? null : state.error;
     final version = ++_version;
     _cancel.cancel();
     _cancel = CancelToken();
-    emit(ChatState(enabled: enabled, loading: true));
+    emit(ChatState(enabled: enabled, loading: true, error: reason));
     try {
       await history.clear(account);
-      if (_current(version)) emit(ChatState(enabled: enabled));
+      if (_current(version)) emit(ChatState(enabled: enabled, error: reason));
     } catch (_) {
       if (_current(version)) {
         emit(

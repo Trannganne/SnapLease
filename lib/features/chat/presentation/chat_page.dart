@@ -53,8 +53,13 @@ class _ChatViewState extends State<_ChatView> {
   void _send() {
     final cubit = context.read<ChatCubit>();
     final text = _input.text.trim();
-    if (text.isEmpty || cubit.state.sending || !cubit.state.enabled) return;
-    _input.clear();
+    if (text.isEmpty ||
+        cubit.state.loading ||
+        cubit.state.sending ||
+        !cubit.state.enabled) {
+      return;
+    }
+    if (text.length <= 1200) _input.clear();
     cubit.send(text);
   }
 
