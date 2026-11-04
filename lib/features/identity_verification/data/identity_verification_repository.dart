@@ -5,10 +5,16 @@ import '../../../core/storage/token_storage.dart';
 import 'package:dio/dio.dart';
 import '../services/identity_scanner.dart';
 import '../../../domain/entities/customer_profile.dart';
+import '../models/vnpt_ekyc.dart';
 
 class IdentityVerificationRepository {
   final Dio _dio;
-  IdentityVerificationRepository({Dio? dio}) : _dio = dio ?? ApiClient.instance;
+  final bool _vnptEkycEnabled;
+  IdentityVerificationRepository({
+    Dio? dio,
+    bool vnptEkycEnabled = VnptEkycConfig.enabled,
+  }) : _dio = dio ?? ApiClient.instance,
+       _vnptEkycEnabled = vnptEkycEnabled;
 
   // Only show known business messages; never display arbitrary error bodies or exceptions.
   String? _businessMessage(DioException error) {
@@ -75,8 +81,21 @@ class IdentityVerificationRepository {
       );
     }
 
-    final frontBase64 = 'data:image/jpeg;base64,${base64Encode(frontBytes)}';
-    final backBase64 = 'data:image/jpeg;base64,${base64Encode(backBytes)}';
+    final String frontBase64;
+    final String backBase64;
+    if (_vnptEkycEnabled) {
+      // Check before creating an immutable server document. The API cannot
+      // replace its photos or accept another document with the same number.
+      try {
+        frontBase64 = VnptImage.fromBytes(frontBytes).dataUrl;
+        backBase64 = VnptImage.fromBytes(backBytes).dataUrl;
+      } on VnptFailure catch (failure) {
+        throw IdentityRequestFailure(failure.message);
+      }
+    } else {
+      frontBase64 = 'data:image/jpeg;base64,${base64Encode(frontBytes)}';
+      backBase64 = 'data:image/jpeg;base64,${base64Encode(backBytes)}';
+    }
 
     try {
       final response = await _dio.post(

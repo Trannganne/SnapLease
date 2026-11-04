@@ -12,6 +12,16 @@ class LoadSavedIdentity extends IdentityVerificationEvent {
   const LoadSavedIdentity();
 }
 
+// Status already returned by the authenticated document API, never inferred.
+class ApplySavedDocumentStatus extends IdentityVerificationEvent {
+  final String documentId;
+  final String status;
+  const ApplySavedDocumentStatus(this.documentId, this.status);
+
+  @override
+  List<Object?> get props => [documentId, status];
+}
+
 class PickFrontImage extends IdentityVerificationEvent {
   final ImageSource source;
   const PickFrontImage(this.source);

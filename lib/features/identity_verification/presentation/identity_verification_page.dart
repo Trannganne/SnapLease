@@ -11,11 +11,13 @@ import '../bloc/identity_verification_bloc.dart';
 import '../bloc/identity_verification_event.dart';
 import '../bloc/identity_verification_state.dart';
 import '../services/identity_scanner.dart';
+import '../models/vnpt_ekyc.dart';
 import 'widgets/cccd_image_picker_card.dart';
 import 'widgets/capture_requirements_card.dart';
 import 'widgets/security_card.dart';
 import 'widgets/verification_progress.dart';
 import 'widgets/verification_result_review.dart';
+import 'widgets/vnpt_verification_panel.dart';
 import '../../../core/widgets/reservation_timer.dart';
 import '../../rental/bloc/rental_bloc.dart';
 import 'custom_camera_page.dart';
@@ -171,6 +173,11 @@ class IdentityVerificationView extends StatelessWidget {
                   );
                 } else if (state.status ==
                     IdentityVerificationStatus.verificationSuccess) {
+                  if (VnptEkycConfig.enabled) {
+                    // Stay on the saved document so the customer can explicitly
+                    // consent to a separate VNPT request. Saving OCR is not eKYC.
+                    return;
+                  }
                   if (fromAccount) {
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(
@@ -252,7 +259,11 @@ class IdentityVerificationView extends StatelessWidget {
                 );
               }
               if (state.savedProfile?.daXacNhanThongTin == true &&
-                  state.extractedData == null) {
+                  (state.extractedData == null ||
+                      (VnptEkycConfig.enabled &&
+                          state.status ==
+                              IdentityVerificationStatus
+                                  .verificationSuccess))) {
                 return _savedProfile(context, state);
               }
               final isCompleted =
@@ -620,11 +631,22 @@ class IdentityVerificationView extends StatelessWidget {
         children: [
           AppText(label, fontWeight: FontWeight.w600),
           VerificationResultReview.savedProfile(profile: state.savedProfile!),
+          if (VnptEkycConfig.enabled &&
+              state.savedDocumentMatchesProfile &&
+              state.savedDocumentId != null)
+            VnptVerificationPanel(
+              key: ValueKey(state.savedDocumentId),
+              documentId: state.savedDocumentId!,
+              onStatusChanged:
+                  (status) => context.read<IdentityVerificationBloc>().add(
+                    ApplySavedDocumentStatus(state.savedDocumentId!, status),
+                  ),
+            ),
           if (!fromAccount && state.savedDocumentStatus != 'HOP_LE')
             const Padding(
               padding: EdgeInsets.only(bottom: 16),
               child: AppText(
-                'Bạn có thể xem lại xác nhận thuê. Tạo hợp đồng vẫn cần nhân viên duyệt giấy tờ HOP_LE.',
+                'Bạn có thể xem lại xác nhận thuê. Tạo hợp đồng cần giấy tờ ở trạng thái HOP_LE.',
               ),
             ),
           if (!state.savedDocumentMatchesProfile)

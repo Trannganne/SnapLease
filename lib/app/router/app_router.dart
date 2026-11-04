@@ -5,6 +5,7 @@ import '../../features/auth/register/presentation/register_page.dart';
 import '../../features/main/presentation/main_layout.dart';
 import '../../features/device_detail/presentation/device_detail_page.dart';
 import '../../features/identity_verification/presentation/identity_verification_page.dart';
+import '../../features/identity_verification/presentation/selfie_camera_page.dart';
 import '../../features/rental_confirmation/presentation/rental_confirmation_page.dart';
 import '../../features/contract/presentation/contract_page.dart';
 import '../../features/contract/presentation/settlement/settlement_detail_page.dart';
@@ -177,6 +178,10 @@ class AppRouter {
                     state.extra is Map &&
                     (state.extra as Map)['fromAccount'] == true,
               ),
+        ),
+        GoRoute(
+          path: SelfieCameraPage.routePath,
+          builder: (context, state) => const SelfieCameraPage(),
         ),
 
         GoRoute(

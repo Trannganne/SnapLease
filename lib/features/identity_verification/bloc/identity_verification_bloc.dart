@@ -53,6 +53,14 @@ class IdentityVerificationBloc
     on<SetBackImage>(_onSetBackImage);
     on<SetManuallyScannedQr>(_onSetManuallyScannedQr);
     on<LoadSavedIdentity>(_onLoadSavedIdentity);
+    on<ApplySavedDocumentStatus>((event, emit) {
+      if (event.documentId != state.savedDocumentId ||
+          event.status == state.savedDocumentStatus ||
+          !{'HOP_LE', 'CHO_XAC_MINH', 'TU_CHOI'}.contains(event.status)) {
+        return;
+      }
+      emit(state.copyWith(savedDocumentStatus: event.status));
+    });
   }
 
   Future<void> _onLoadSavedIdentity(
