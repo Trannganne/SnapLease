@@ -120,11 +120,13 @@ class ProductCard extends StatelessWidget {
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    AppText(
-                      product.pricePerDay.split('/')[0],
-                      fontSize: 14,
-                      fontWeight: FontWeight.bold,
-                      color: Theme.of(context).colorScheme.primary,
+                    Flexible(
+                      child: AppText(
+                        product.pricePerDay.split('/')[0],
+                        fontSize: 14,
+                        fontWeight: FontWeight.bold,
+                        color: Theme.of(context).colorScheme.primary,
+                      ),
                     ),
                     AppText(
                       '/ngày',

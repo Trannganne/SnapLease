@@ -60,7 +60,13 @@ class DeviceDetailRepository {
               duLieu
                   .map(
                     (json) => DeviceReview(
-                      userName: json['hoTen'] as String? ?? 'Người dùng',
+                      userName:
+                          ((json['hoTenKhachHang'] as String?)
+                                      ?.trim()
+                                      .isNotEmpty ??
+                                  false)
+                              ? (json['hoTenKhachHang'] as String).trim()
+                              : 'Người dùng',
                       date:
                           json['ngayDanhGia'] as String? ??
                           '', // Need to format if needed
