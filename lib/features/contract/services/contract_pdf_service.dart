@@ -212,10 +212,27 @@ class ContractModel {
 }
 
 class ContractPdfService {
+  static const _storeSignatureAsset =
+      'assets/signatures/snaplease_store_signature.png';
+
   Future<Uint8List> generateContractPdf(
     ContractModel contract, {
     Uint8List? signaturePngBytes,
   }) async {
+    if (contract.requiresSignedPdf) {
+      throw StateError('Hợp đồng đã ký phải dùng bản PDF đã lưu từ backend.');
+    }
+
+    // Authorized for every SnapLease branch. This image does not record a
+    // separate electronic signing event or change the contract's status.
+    final storeSignature =
+        contract.lessorName.trim().toUpperCase() == 'SNAPLEASE'
+            ? pw.MemoryImage(
+              (await rootBundle.load(
+                _storeSignatureAsset,
+              )).buffer.asUint8List(),
+            )
+            : null;
     final pdf = pw.Document();
 
     pw.Font? regularFont;
@@ -284,7 +301,7 @@ class ContractPdfService {
                 ],
               ),
             pw.SizedBox(height: 32),
-            _buildSignatures(contract, signaturePngBytes),
+            _buildSignatures(contract, signaturePngBytes, storeSignature),
           ];
         },
       ),
@@ -816,57 +833,95 @@ class ContractPdfService {
   pw.Widget _buildSignatures(
     ContractModel contract,
     Uint8List? signaturePngBytes,
+    pw.MemoryImage? storeSignature,
   ) {
     return pw.Row(
-      mainAxisAlignment: pw.MainAxisAlignment.spaceAround,
       crossAxisAlignment: pw.CrossAxisAlignment.start,
       children: [
-        pw.Column(
-          crossAxisAlignment: pw.CrossAxisAlignment.center,
-          children: [
-            pw.Text(
-              'ĐẠI DIỆN BÊN A',
-              style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 12),
-            ),
-            pw.Text(
-              '(ký, ghi rõ họ tên)',
-              style: const pw.TextStyle(fontSize: 12),
-            ),
-            pw.SizedBox(height: 8),
-            if (signaturePngBytes != null)
-              pw.Image(
-                pw.MemoryImage(signaturePngBytes),
-                width: 100,
-                height: 50,
-                fit: pw.BoxFit.contain,
-              )
-            else
-              pw.SizedBox(height: 50),
-            pw.SizedBox(height: 8),
-            pw.Text(
-              contract.lesseeName,
-              style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 12),
-            ),
-          ],
+        pw.Expanded(
+          child: pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.center,
+            children: [
+              pw.Text(
+                'ĐẠI DIỆN BÊN THUÊ',
+                style: pw.TextStyle(
+                  fontWeight: pw.FontWeight.bold,
+                  fontSize: 12,
+                ),
+              ),
+              pw.Text(
+                '(ký, ghi rõ họ tên)',
+                style: const pw.TextStyle(fontSize: 12),
+              ),
+              pw.SizedBox(height: 8),
+              pw.SizedBox(
+                height: 120,
+                child: pw.Center(
+                  child:
+                      signaturePngBytes != null
+                          ? pw.Image(
+                            pw.MemoryImage(signaturePngBytes),
+                            width: 100,
+                            height: 50,
+                            fit: pw.BoxFit.contain,
+                          )
+                          : pw.SizedBox(),
+                ),
+              ),
+              pw.SizedBox(height: 8),
+              pw.Text(
+                contract.lesseeName,
+                textAlign: pw.TextAlign.center,
+                style: pw.TextStyle(
+                  fontWeight: pw.FontWeight.bold,
+                  fontSize: 12,
+                ),
+              ),
+            ],
+          ),
         ),
-        pw.Column(
-          crossAxisAlignment: pw.CrossAxisAlignment.center,
-          children: [
-            pw.Text(
-              'ĐẠI DIỆN BÊN B',
-              style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 12),
-            ),
-            pw.Text(
-              '(ký, ghi rõ họ tên)',
-              style: const pw.TextStyle(fontSize: 12),
-            ),
-            pw.SizedBox(height: 50),
-            pw.SizedBox(height: 8),
-            pw.Text(
-              contract.lessorName,
-              style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 12),
-            ),
-          ],
+        pw.SizedBox(width: 16),
+        pw.Expanded(
+          child: pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.center,
+            children: [
+              pw.Text(
+                'ĐẠI DIỆN BÊN CHO THUÊ',
+                style: pw.TextStyle(
+                  fontWeight: pw.FontWeight.bold,
+                  fontSize: 12,
+                ),
+              ),
+              pw.Text(
+                '(ký, ghi rõ họ tên)',
+                style: const pw.TextStyle(fontSize: 12),
+              ),
+              pw.SizedBox(height: 8),
+              pw.SizedBox(
+                height: 120,
+                child: pw.Center(
+                  child:
+                      storeSignature != null
+                          ? pw.Image(
+                            storeSignature,
+                            width: 150,
+                            height: 120,
+                            fit: pw.BoxFit.contain,
+                          )
+                          : pw.SizedBox(),
+                ),
+              ),
+              pw.SizedBox(height: 8),
+              pw.Text(
+                contract.lessorName,
+                textAlign: pw.TextAlign.center,
+                style: pw.TextStyle(
+                  fontWeight: pw.FontWeight.bold,
+                  fontSize: 12,
+                ),
+              ),
+            ],
+          ),
         ),
       ],
     );
