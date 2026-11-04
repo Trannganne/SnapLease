@@ -3,6 +3,7 @@ package vn.rentcam.rentcam
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import android.content.Intent
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -13,10 +14,12 @@ import java.security.PublicKey
 import java.security.Signature
 
 class MainActivity : FlutterActivity() {
+    private var vnptPortrait: VnptPortraitChannel? = null
     private val CHANNEL = "vn.rentcam.rentcam/crypto"
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        vnptPortrait = VnptPortraitChannel(this, flutterEngine.dartExecutor.binaryMessenger)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
                 "generateKeyPair" -> {
@@ -66,6 +69,22 @@ class MainActivity : FlutterActivity() {
                 }
             }
         }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (vnptPortrait?.onActivityResult(requestCode, resultCode, data) == true) return
+        super.onActivityResult(requestCode, resultCode, data)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        if (vnptPortrait?.onRequestPermissionsResult(requestCode, grantResults) == true) return
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        vnptPortrait?.close()
+        vnptPortrait = null
+        super.cleanUpFlutterEngine(flutterEngine)
     }
 
     private fun generateKeyPair(alias: String): String {
