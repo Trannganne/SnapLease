@@ -11,6 +11,7 @@ class ContractListBloc extends Bloc<ContractListEvent, ContractListState> {
   int _request = 0;
   StreamSubscription<void>? _push;
   StreamSubscription<void>? _session;
+  StreamSubscription<void>? _sessionStarting;
 
   ContractListBloc({required this.repository})
     : super(const ContractListState()) {
@@ -18,12 +19,16 @@ class ContractListBloc extends Bloc<ContractListEvent, ContractListState> {
     on<ChangeContractStatusFilter>(_onChangeFilter);
     on<ContractSessionChanged>((event, emit) {
       emit(const ContractListState());
-      add(LoadContracts());
+      if (!TokenStorage.isChanging) add(LoadContracts());
     });
     _push = PushService.instance.updates.stream.listen((_) {
       if (!isClosed) add(LoadContracts());
     });
     _session = TokenStorage.changes.listen((_) {
+      ++_request;
+      if (!isClosed) add(ContractSessionChanged());
+    });
+    _sessionStarting = TokenStorage.willChange.listen((_) {
       ++_request;
       if (!isClosed) add(ContractSessionChanged());
     });
@@ -33,6 +38,7 @@ class ContractListBloc extends Bloc<ContractListEvent, ContractListState> {
     LoadContracts event,
     Emitter<ContractListState> emit,
   ) async {
+    if (TokenStorage.isChanging) return;
     final request = ++_request;
     emit(state.copyWith(status: ContractListStatus.loading));
     try {
@@ -60,6 +66,7 @@ class ContractListBloc extends Bloc<ContractListEvent, ContractListState> {
     ++_request;
     _push?.cancel();
     _session?.cancel();
+    _sessionStarting?.cancel();
     return super.close();
   }
 

@@ -5,6 +5,7 @@ import 'package:printing/printing.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import '../../../core/widgets/app_text.dart';
+import '../../../core/formatters/app_money_formatter.dart';
 import '../../../core/constants/app_sizes.dart';
 import 'widgets/contract_handover_card.dart';
 import 'tracking/bloc/contract_tracking_state.dart';
@@ -32,6 +33,7 @@ import '../domain/models/rental_terms.dart';
 import '../../../core/navigation/app_route_observer.dart';
 import 'widgets/contract_extension_card.dart';
 import 'widgets/contract_settlement_card.dart';
+import 'widgets/contract_return_warning.dart';
 
 class ContractPage extends StatefulWidget {
   final String contractId;
@@ -363,7 +365,10 @@ class _ContractPageState extends State<ContractPage>
 
   String? get _primaryLabel => switch (contract?.status) {
     'CHO_BAN_GIAO' => 'Xem thanh toán',
-    'DANG_THUE' => 'Gia hạn thuê',
+    'DANG_THUE' =>
+      contract!.returnDeadline.canRequestExtensionAt(DateTime.now())
+          ? 'Gia hạn thuê'
+          : null,
     'CHO_HOAN_TRA' => 'Xem hợp đồng điện tử',
     'HOAN_THANH' => 'Đánh giá',
     'CHO_KY' => 'Ký và xác nhận',
@@ -379,7 +384,10 @@ class _ContractPageState extends State<ContractPage>
   VoidCallback? get _primaryAction => switch (contract?.status) {
     'HOAN_THANH' => _openReview,
     'CHO_BAN_GIAO' => () => _navigateTo('/payment'),
-    'DANG_THUE' => () => _navigateTo('/contract/renewal'),
+    'DANG_THUE' =>
+      contract!.returnDeadline.canRequestExtensionAt(DateTime.now())
+          ? () => _navigateTo('/contract/renewal')
+          : null,
     'CHO_HOAN_TRA' => _documentAvailable ? _openPreview : null,
     'CHO_KY' => isContractAccepted ? _continueContract : null,
     'DA_KY' => _continueContract,
@@ -520,6 +528,10 @@ class _ContractPageState extends State<ContractPage>
         ),
       ],
       CurrentContractStatusCard(viewData: viewData),
+      ContractReturnWarning(
+        deadline: current.returnDeadline,
+        branchName: current.branchName,
+      ),
       if (current.latestExtension != null)
         ContractExtensionCard(
           extension: current.latestExtension!,
@@ -566,14 +578,26 @@ class _ContractPageState extends State<ContractPage>
             ],
           ),
         ),
-      if (current.lateReturn?['apDungChinhSachMoi'] == true)
+      if (current.lateReturn?['apDungChinhSachMoi'] == true &&
+          _detailCubit.state.settlement?.isFinal != true)
         ContractSectionCard(
           title: 'Tiền trả trễ',
           icon: Icons.schedule_outlined,
-          child: Text(
-            '${current.lateReturn!['laDuKien'] == true ? 'Dự kiến' : 'Theo thời điểm nhận thực tế'}: ${current.lateReturn!['tongTien']}đ\nTính riêng từng thiết bị theo đơn giá gốc; không miễn/giảm.',
+          child: const Text(
+            'Có thể phát sinh phí trả trễ theo chính sách. Số tiền được cửa hàng xác nhận trong quyết toán; hiện chưa có khoản phí đã chốt.',
           ),
         ),
+      if (_detailCubit.state.settlement?.isFinal == true)
+        for (final charge in _detailCubit.state.settlement!.charges.where(
+          (row) => row['loai'] == 'TRA_TRE',
+        ))
+          ContractSectionCard(
+            title: 'Phí trả trễ đã chốt',
+            icon: Icons.receipt_long_outlined,
+            child: AppText(
+              const AppMoneyFormatter().format(charge['soTien'] as num?),
+            ),
+          ),
       ContractProgressTimeline(
         title: 'Tiến trình hợp đồng',
         steps: viewData.timelineSteps,

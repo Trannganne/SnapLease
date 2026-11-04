@@ -1,6 +1,7 @@
 import '../domain/models/handover_models.dart';
 import '../domain/models/contract_payment_summary.dart';
 import '../services/contract_pdf_service.dart';
+import '../../../core/formatters/rental_time_formatter.dart';
 
 class ContractDetailData {
   final ContractModel contract;
@@ -70,8 +71,14 @@ class ContractDetailData {
     final quantity = booked.fold<int>(0, (sum, row) => sum + row.quantity);
     return ContractDetailData(
       ContractModel(
-        serverTimeUtc: apiDate(json['thoiGianServer'])?.toUtc(),
+        serverTimeUtc:
+            json['thoiGianServer'] is String
+                ? RentalTimeFormatter.instant(
+                  json['thoiGianServer'] as String,
+                ).toUtc()
+                : null,
         receivedAtUtc: DateTime.now().toUtc(),
+        backendEffectiveReturnDate: apiDate(json['thoiHanTraHieuLuc']),
         canExtend: json['coTheYeuCauGiaHan'] == true,
         lateReturn:
             json['tienTraTre'] is Map

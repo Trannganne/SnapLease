@@ -5,6 +5,7 @@ import '../../../core/network/api_client.dart';
 import 'repositories/contract_repository.dart';
 import 'contract_detail_data.dart';
 import '../domain/models/extension_models.dart';
+import '../domain/models/contract_return_deadline.dart';
 
 class ContractListRepository {
   final Dio _dio;
@@ -21,10 +22,13 @@ class ContractListRepository {
           // approved dates and pending requests remain consistent with details.
           DateTime returnDate = DateTime.parse(json['thoiGianTraDuKien']);
           ExtensionSummary? extension;
+          ContractReturnDeadline? returnDeadline;
+          var originalStatus = json['trangThai'] as String? ?? '';
           if ([
             'DA_KY',
             'CHO_BAN_GIAO',
             'DANG_THUE',
+            'CHO_HOAN_TRA',
           ].contains(json['trangThai'])) {
             final detail = await ContractRepository(
               dio: _dio,
@@ -33,6 +37,8 @@ class ContractListRepository {
                 ContractDetailData.fromJson(detail, json['maHopDong']).contract;
             returnDate = model.effectiveReturnDate;
             extension = model.latestExtension;
+            returnDeadline = model.returnDeadline;
+            originalStatus = model.status ?? originalStatus;
           }
           ContractStatus parseStatus(String statusStr) {
             switch (statusStr) {
@@ -41,6 +47,7 @@ class ContractListRepository {
               case 'CHO_BAN_GIAO':
                 return ContractStatus.pending;
               case 'DANG_THUE':
+              case 'CHO_HOAN_TRA':
                 return ContractStatus.active;
               case 'HOAN_THANH':
                 return ContractStatus.completed;
@@ -62,8 +69,8 @@ class ContractListRepository {
 
           return ContractSummaryModel(
             id: json['maHopDong'] ?? '',
-            status: parseStatus(json['trangThai'] ?? ''),
-            originalStatus: json['trangThai'] ?? '',
+            status: parseStatus(originalStatus),
+            originalStatus: originalStatus,
             imagePath: hinhAnh,
             deviceName: name,
             packageInfo:
@@ -72,6 +79,7 @@ class ContractListRepository {
             returnDate: returnDate,
             branchName: json['tenCuaHang'] ?? '',
             extension: extension,
+            returnDeadline: returnDeadline,
             statusAlertMessage:
                 extension?.listMessage ??
                 (json['trangThai'] == 'CHO_KY'

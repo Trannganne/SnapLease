@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../domain/models/notification_item_model.dart';
 import '../../../contract/services/contract_pdf_service.dart';
 import '../../../contract/domain/models/extension_models.dart';
+import '../../../contract/domain/models/contract_return_deadline.dart';
 
 enum NotificationDetailVariant {
   awaitingSignature, // Variant A: Hợp đồng đang chờ ký
@@ -235,25 +236,42 @@ class NotificationDetailViewData {
         );
 
       case NotificationDetailVariant.expiringSoon:
-        final now = DateTime.now();
-        final due =
-            effectiveReturnTime ??
-            contract?.effectiveReturnDate ??
-            DateTime(now.year, now.month, now.day, 18, 0);
+        final now =
+            contract?.returnDeadline.nowUtc(DateTime.now()) ??
+            DateTime.now().toUtc();
+        final due = effectiveReturnTime ?? contract?.effectiveReturnDate;
+        if (due == null) {
+          return NotificationDetailViewData(
+            variant: NotificationDetailVariant.generic,
+            title: item.title,
+            timeFormatted: timeFormatted,
+            headerIcon: Icons.notifications_outlined,
+            headerIconColor: theme.colorScheme.primary,
+            headerIconBgColor: theme.colorScheme.primaryContainer,
+            ctaText: 'Xem hợp đồng',
+            isCtaEnabled: false,
+            contractStatusLabel: 'Chưa xác định hạn trả',
+            contractStatusColor: theme.colorScheme.onSurfaceVariant,
+            contractStatusBgColor: theme.colorScheme.surfaceContainerHighest,
+          );
+        }
+        final dueUtc = ContractReturnDeadline.rentalUtc(due);
 
-        final overdue = isReturnOverdue || now.isAfter(due);
+        final overdue = isReturnOverdue || now.isAfter(dueUtc);
         String remainingText;
         if (overdue) {
           remainingText = 'Đã quá hạn trả';
         } else {
-          final diff = due.difference(now);
+          final diff = dueUtc.difference(now);
           final hours = diff.inHours;
           final minutes = diff.inMinutes.remainder(60);
           remainingText =
               'Còn lại: ${hours.toString().padLeft(2, '0')} giờ ${minutes.toString().padLeft(2, '0')} phút';
         }
 
-        final dueFormatted = _formatDueTime(due);
+        final dueFormatted = _formatDueTime(
+          dueUtc.add(const Duration(hours: 7)),
+        );
 
         return NotificationDetailViewData(
           variant: resolvedVariant,
@@ -363,15 +381,14 @@ class NotificationDetailViewData {
     } else if (s == 'DA_KY' || s == 'CHO_BAN_GIAO') {
       return NotificationDetailVariant.signed;
     } else if (s == 'DANG_THUE') {
-      final now = DateTime.now();
-      final due = contract.effectiveReturnDate;
-      if (due.difference(now).inHours <= 24) {
+      if (contract.returnDeadline.warningAt(DateTime.now()) !=
+          ReturnDeadlineWarning.none) {
         return NotificationDetailVariant.expiringSoon;
       } else {
         return NotificationDetailVariant.renting;
       }
     } else if (s == 'CHO_HOAN_TRA') {
-      return NotificationDetailVariant.expiringSoon;
+      return NotificationDetailVariant.generic;
     } else if (s == 'HOAN_THANH') {
       return NotificationDetailVariant.completed;
     } else {

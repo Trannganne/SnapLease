@@ -18,6 +18,7 @@ import 'bloc/contract_list_state.dart';
 import '../../../../core/widgets/snap_loading_view.dart';
 import '../../../../core/widgets/retro_camera_loader.dart';
 import '../../../../core/navigation/app_route_observer.dart';
+import '../widgets/contract_return_warning.dart';
 
 class ContractListPage extends StatelessWidget {
   const ContractListPage({super.key});
@@ -367,7 +368,10 @@ class _ContractListViewState extends State<ContractListView>
     switch (contract.status) {
       case ContractStatus.active:
         badgeColor = Colors.green;
-        badgeText = 'Đang thuê';
+        badgeText =
+            contract.originalStatus == 'CHO_HOAN_TRA'
+                ? 'Đã nhận trả'
+                : 'Đang thuê';
         break;
       case ContractStatus.pending:
         badgeColor = Colors.orange;
@@ -562,6 +566,14 @@ class _ContractListViewState extends State<ContractListView>
               ],
             ),
           ),
+          if (contract.returnDeadline != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: ContractReturnWarning(
+                deadline: contract.returnDeadline!,
+                branchName: contract.branchName,
+              ),
+            ),
           // Alert message (if any)
           if (contract.statusAlertMessage != null)
             Container(
@@ -624,40 +636,49 @@ class _ContractListViewState extends State<ContractListView>
   ) {
     if (contract.status == ContractStatus.active) {
       return [
-        OutlinedButton(
-          onPressed: () async {
-            await context.push(
-              Uri(
-                path: '/contract/${contract.id}',
-                queryParameters: {
-                  if (contract.extension?.id.isNotEmpty == true)
-                    'appendixId': contract.extension!.id,
-                },
-              ).toString(),
-              extra: {'action': 'renewal'},
-            );
-            if (context.mounted) {
-              context.read<ContractListBloc>().add(LoadContracts());
-            }
-          },
-          style: OutlinedButton.styleFrom(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            side: BorderSide(
-              color: Theme.of(context).colorScheme.outlineVariant,
+        if (contract.originalStatus != 'CHO_HOAN_TRA' &&
+            (contract.extension != null ||
+                contract.returnDeadline?.canRequestExtensionAt(
+                      DateTime.now(),
+                    ) ==
+                    true)) ...[
+          OutlinedButton(
+            onPressed: () async {
+              await context.push(
+                Uri(
+                  path: '/contract/${contract.id}',
+                  queryParameters: {
+                    if (contract.extension?.id.isNotEmpty == true)
+                      'appendixId': contract.extension!.id,
+                  },
+                ).toString(),
+                extra: {'action': 'renewal'},
+              );
+              if (context.mounted) {
+                context.read<ContractListBloc>().add(LoadContracts());
+              }
+            },
+            style: OutlinedButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              side: BorderSide(
+                color: Theme.of(context).colorScheme.outlineVariant,
+              ),
+            ),
+            child: AppText(
+              contract.extension?.status == 'CHO_KY'
+                  ? 'Xem phụ lục'
+                  : contract.extension?.status == 'TU_CHOI'
+                  ? 'Xem kết quả'
+                  : contract.extension != null
+                  ? 'Xem gia hạn'
+                  : 'Gia hạn',
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: Theme.of(context).colorScheme.onSurface,
             ),
           ),
-          child: AppText(
-            contract.extension?.status == 'CHO_KY'
-                ? 'Xem phụ lục'
-                : contract.extension?.status == 'TU_CHOI'
-                ? 'Xem kết quả'
-                : 'Gia hạn',
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
-            color: Theme.of(context).colorScheme.onSurface,
-          ),
-        ),
-        const SizedBox(width: 8),
+          const SizedBox(width: 8),
+        ],
         ElevatedButton(
           onPressed: () async {
             await context.push('/contract/${contract.id}');

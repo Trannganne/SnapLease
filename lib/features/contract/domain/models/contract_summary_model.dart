@@ -1,4 +1,5 @@
 import 'extension_models.dart';
+import 'contract_return_deadline.dart';
 
 enum ContractStatus { all, active, pending, completed, cancelled }
 
@@ -15,6 +16,7 @@ class ContractSummaryModel {
   final num totalAmount;
   final String? originalStatus;
   final ExtensionSummary? extension;
+  final ContractReturnDeadline? returnDeadline;
 
   const ContractSummaryModel({
     required this.id,
@@ -29,5 +31,6 @@ class ContractSummaryModel {
     required this.totalAmount,
     this.originalStatus,
     this.extension,
+    this.returnDeadline,
   });
 }

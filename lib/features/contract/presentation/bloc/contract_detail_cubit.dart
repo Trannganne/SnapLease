@@ -61,7 +61,7 @@ class ContractDetailCubit extends Cubit<ContractDetailState> {
     _push = PushService.instance.updates.stream.listen(
       (_) => load(force: true),
     );
-    _session = TokenStorage.changes.listen((_) {
+    _session = TokenStorage.willChange.listen((_) {
       ++_sessionEpoch;
       ++_request;
       _inFlight = null;

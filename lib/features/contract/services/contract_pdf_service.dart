@@ -9,6 +9,7 @@ import '../domain/models/contract_payment_summary.dart';
 import '../domain/models/rental_terms.dart';
 import '../domain/models/extension_models.dart';
 import '../domain/models/contract_cancellation_summary.dart';
+import '../domain/models/contract_return_deadline.dart';
 import 'package:rentcam/core/formatters/app_money_formatter.dart';
 
 class ContractModel {
@@ -50,6 +51,23 @@ class ContractModel {
   final List<Map<String, dynamic>> extensions;
   final DateTime? serverTimeUtc;
   final DateTime? receivedAtUtc;
+  final DateTime? backendEffectiveReturnDate;
+
+  ContractReturnDeadline get returnDeadline => ContractReturnDeadline(
+    contractId: contractId,
+    status: status,
+    due: effectiveReturnDate,
+    serverTimeUtc: serverTimeUtc,
+    receivedAtUtc: receivedAtUtc ?? DateTime.now().toUtc(),
+    hasOutstandingDevices: assignedDevices.any(
+      (d) => d.handedOverAt != null && d.returnedAt == null,
+    ),
+    anyDeviceReturned: assignedDevices.any((d) => d.returnedAt != null),
+    canExtend: canExtend == true,
+    pendingExtension: extensions.any(
+      (row) => ['CHO_XAC_NHAN', 'CHO_KY'].contains(row['trangThai']),
+    ),
+  );
 
   ContractCancellationSummary? get cancellation =>
       status == 'DA_HUY'
@@ -69,12 +87,15 @@ class ContractModel {
   }
 
   DateTime get effectiveReturnDate {
+    if (backendEffectiveReturnDate != null) return backendEffectiveReturnDate!;
     var due = returnDate;
     for (final row in extensions) {
       final date = DateTime.tryParse(row['thoiHanTraMoi']?.toString() ?? '');
       if (['DA_XAC_NHAN', 'DA_HIEU_LUC'].contains(row['trangThai']) &&
           date != null &&
-          date.isAfter(due)) {
+          ContractReturnDeadline.rentalUtc(
+            date,
+          ).isAfter(ContractReturnDeadline.rentalUtc(due))) {
         due = date;
       }
     }
@@ -140,6 +161,7 @@ class ContractModel {
     this.extensions = const [],
     this.serverTimeUtc,
     this.receivedAtUtc,
+    this.backendEffectiveReturnDate,
   });
 
   ContractModel copyWith({
@@ -171,6 +193,7 @@ class ContractModel {
     return ContractModel(
       serverTimeUtc: serverTimeUtc,
       receivedAtUtc: receivedAtUtc,
+      backendEffectiveReturnDate: backendEffectiveReturnDate,
       canExtend: canExtend,
       lateReturn: lateReturn,
       cancellations: cancellations,
