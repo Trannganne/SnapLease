@@ -1,3 +1,4 @@
+import 'package:rentcam/core/network/customer_error_message.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'contract_renewal_cubit.dart';
@@ -20,6 +21,9 @@ import '../../domain/models/extension_models.dart';
 import 'package:rentcam/core/formatters/app_money_formatter.dart';
 import '../../../../core/navigation/app_route_observer.dart';
 import '../widgets/contract_extension_card.dart';
+import '../widgets/contract_section_card.dart';
+import '../tracking/widgets/contract_status_badge.dart';
+import '../../domain/models/contract_return_deadline.dart';
 
 class ContractRenewalPage extends StatefulWidget {
   final ContractModel contract;
@@ -72,28 +76,10 @@ class _ContractRenewalPageState extends State<ContractRenewalPage>
         );
       }
       final reviewedRow = row!;
-      final clauses = appendixTermsText(reviewedRow);
+      final agreement = AppendixAgreement.fromJson(reviewedRow);
       final accepted = await showDialog<bool>(
         context: context,
-        builder:
-            (dialog) => AlertDialog(
-              title: const Text('Đồng ý phụ lục gia hạn'),
-              content: SingleChildScrollView(
-                child: Text(
-                  'Hạn mới: ${reviewedRow['thoiHanTraMoi']}\nPhí: ${reviewedRow['chiPhiPhatSinh']}đ, quyết toán khi trả máy.\n\n$clauses',
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(dialog).pop(false),
-                  child: const Text('Đóng'),
-                ),
-                TextButton(
-                  onPressed: () => Navigator.of(dialog).pop(true),
-                  child: const Text('Đồng ý và nhận OTP'),
-                ),
-              ],
-            ),
+        builder: (dialog) => _buildSigningConfirmation(dialog, agreement),
       );
       if (accepted != true || !mounted) return;
       await _cubit.load();
@@ -147,7 +133,7 @@ class _ContractRenewalPageState extends State<ContractRenewalPage>
       if (mounted) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text(e.toString())));
+        ).showSnackBar(SnackBar(content: Text(customerErrorMessage(e))));
       }
     } finally {
       if (mounted) setState(() => _preparingSignature = false);
@@ -219,6 +205,149 @@ class _ContractRenewalPageState extends State<ContractRenewalPage>
   final dateFormat = DateFormat('dd/MM/yyyy');
   final currencyFormat = const AppMoneyFormatter();
 
+  String _rentalDateTime(DateTime value) =>
+      DateFormat('dd/MM/yyyy HH:mm').format(
+        ContractReturnDeadline.rentalUtc(value).add(const Duration(hours: 7)),
+      );
+
+  Widget _buildSigningConfirmation(
+    BuildContext dialog,
+    AppendixAgreement agreement,
+  ) {
+    return AlertDialog(
+      title: const AppText(
+        'Xác nhận ký phụ lục gia hạn',
+        fontWeight: FontWeight.w700,
+        fontSize: 18,
+      ),
+      content: SizedBox(
+        width: 360,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _buildSectionCard(
+                title: 'Thời gian gia hạn',
+                child: Column(
+                  children: [
+                    _buildInfoRow(
+                      'Hạn trả hiện tại',
+                      _rentalDateTime(agreement.previousReturn),
+                    ),
+                    const SizedBox(height: 12),
+                    _buildInfoRow(
+                      'Hạn trả mới',
+                      _rentalDateTime(agreement.newReturn),
+                      isHighlight: true,
+                    ),
+                    const SizedBox(height: 12),
+                    _buildInfoRow(
+                      'Thời gian gia hạn',
+                      '${NumberFormat.decimalPattern('vi_VN').format(agreement.days)} ngày',
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              _buildSectionCard(
+                title: 'Chi phí',
+                child: Column(
+                  children: [
+                    _buildInfoRow(
+                      'Phí gia hạn',
+                      currencyFormat.format(agreement.fee),
+                      isHighlight: true,
+                    ),
+                    const SizedBox(height: 12),
+                    _buildInfoRow('Thời điểm thanh toán', agreement.payment),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              const AppText(
+                'Phụ lục gia hạn là một phần không tách rời của hợp đồng thuê. Phụ lục có hiệu lực sau khi khách hàng xác nhận OTP thành công.',
+                fontSize: 13,
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(dialog).pop(false),
+          child: const Text('Đóng'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(dialog).pop(true),
+          child: const Text('Đồng ý và nhận OTP'),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildRenewalNotice(String message, {required bool blocked}) {
+    final colors = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: ContractSectionCard(
+        key: const ValueKey('renewal-notice'),
+        title: blocked ? 'Không thể tiếp tục gia hạn' : 'Thông tin gia hạn',
+        icon: blocked ? Icons.warning_amber_rounded : Icons.info_outline,
+        tint:
+            blocked
+                ? colors.errorContainer.withValues(alpha: .35)
+                : colors.primary.withValues(alpha: .05),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (blocked) ...[
+              ContractStatusBadge(
+                status: ContractTrackingState.parseStatus(_contract.status),
+              ),
+              const SizedBox(height: 12),
+            ],
+            AppText(message, fontSize: 13),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildExtensionCard(Map<String, dynamic> row) {
+    final extension = ExtensionSummary.fromJson(row);
+    final selected = row['maPhuLuc'] == _state.selectedAppendix?['maPhuLuc'];
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: ContractExtensionCard(
+        extension: extension,
+        effectiveReturn: _currentReturn,
+        onViewPdf:
+            extension.isEffective && extension.id.isNotEmpty
+                ? () => context.push(
+                  '/contract/appendix/${Uri.encodeComponent(extension.id)}/pdf',
+                  extra: _contract,
+                )
+                : null,
+        onOpen:
+            !selected && !extension.isEffective && extension.id.isNotEmpty
+                ? () async {
+                  await context.push(
+                    Uri(
+                      path: '/contract/${_contract.contractId}',
+                      queryParameters: {
+                        'action': 'renewal',
+                        'appendixId': extension.id,
+                      },
+                    ).toString(),
+                  );
+                  if (mounted) await _cubit.load();
+                }
+                : null,
+      ),
+    );
+  }
+
   int get _additionalDays => _state.quote?.days ?? 0;
   String _deadline(Object value) => DateFormat('dd/MM/yyyy HH:mm').format(
     DateTime.parse(value.toString()).toUtc().add(const Duration(hours: 7)),
@@ -245,6 +374,23 @@ class _ContractRenewalPageState extends State<ContractRenewalPage>
       bloc: _cubit,
       builder: (context, state) {
         final hasSelectedDate = state.quote?.available == true;
+        final blocked =
+            state.contract != null &&
+            (_contract.status != 'DANG_THUE' ||
+                (_contract.canExtend == false && state.pending == null));
+        final notice =
+            state.message ??
+            (blocked
+                ? _contract.returnDeadline.extensionUnavailableReasonAt(
+                  DateTime.now(),
+                )
+                : null);
+        final rows = [
+          if (state.selectedAppendix != null) state.selectedAppendix!,
+          ..._contract.extensions.where(
+            (row) => row['maPhuLuc'] != state.selectedAppendix?['maPhuLuc'],
+          ),
+        ];
 
         return PopScope(
           canPop: !state.submitting,
@@ -294,50 +440,32 @@ class _ContractRenewalPageState extends State<ContractRenewalPage>
                                     const SnapLoadingProgress(
                                       label: 'Đang cập nhật thông tin gia hạn',
                                     ),
-                                  if (state.message != null)
-                                    AppText(state.message!),
-                                  if (state.selectedAppendix != null)
-                                    ContractExtensionCard(
-                                      extension: ExtensionSummary.fromJson(
-                                        state.selectedAppendix!,
-                                      ),
-                                      effectiveReturn: _currentReturn,
+                                  if (notice != null)
+                                    _buildRenewalNotice(
+                                      notice,
+                                      blocked: blocked,
                                     ),
+                                  for (final row in [
+                                    ...rows.where(
+                                      (row) =>
+                                          ExtensionSummary.fromJson(
+                                            row,
+                                          ).isEffective,
+                                    ),
+                                    ...rows.where(
+                                      (row) =>
+                                          !ExtensionSummary.fromJson(
+                                            row,
+                                          ).isEffective,
+                                    ),
+                                  ])
+                                    _buildExtensionCard(row),
                                   if (state.selectedAppendix?['hanXuLyUtc'] !=
                                           null &&
                                       state.selectedAppendix?['trangThai'] ==
                                           'CHO_XAC_NHAN')
                                     AppText(
                                       'Hạn xử lý: ${_deadline(state.selectedAppendix!['hanXuLyUtc'])} (giờ Việt Nam)',
-                                    ),
-                                  for (final row in _contract.extensions.where(
-                                    (r) =>
-                                        r['maPhuLuc'] !=
-                                        state.selectedAppendix?['maPhuLuc'],
-                                  ))
-                                    ContractExtensionCard(
-                                      extension: ExtensionSummary.fromJson(row),
-                                      effectiveReturn: _currentReturn,
-                                      onOpen:
-                                          row['maPhuLuc'] is String
-                                              ? () async {
-                                                await context.push(
-                                                  Uri(
-                                                    path:
-                                                        '/contract/${_contract.contractId}',
-                                                    queryParameters: {
-                                                      'action': 'renewal',
-                                                      'appendixId':
-                                                          row['maPhuLuc']
-                                                              as String,
-                                                    },
-                                                  ).toString(),
-                                                );
-                                                if (mounted) {
-                                                  await _cubit.load();
-                                                }
-                                              }
-                                              : null,
                                     ),
                                   if (state.selectedAppendix?['trangThai'] ==
                                       'CHO_KY')
@@ -611,16 +739,23 @@ class _ContractRenewalPageState extends State<ContractRenewalPage>
             child: Divider(height: 1),
           ),
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const AppText('Tổng phí gia hạn', fontWeight: FontWeight.bold),
-              AppText(
-                hasSelectedDate
-                    ? currencyFormat.format(_state.quote!.cost)
-                    : '--- ₫',
-                fontWeight: FontWeight.bold,
-                color: Theme.of(context).colorScheme.primary,
-                fontSize: 16,
+              const Expanded(
+                child: AppText('Tổng phí gia hạn', fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: AppText(
+                  hasSelectedDate
+                      ? currencyFormat.format(_state.quote!.cost)
+                      : '--- ₫',
+                  textAlign: TextAlign.right,
+                  fontWeight: FontWeight.bold,
+                  color: Theme.of(context).colorScheme.primary,
+                  fontSize: 16,
+                ),
               ),
             ],
           ),
@@ -675,11 +810,13 @@ class _ContractRenewalPageState extends State<ContractRenewalPage>
                 size: 20,
               ),
               const SizedBox(width: 8),
-              AppText(
-                'CHÍNH SÁCH GIA HẠN',
-                color: Colors.blue.shade700,
-                fontWeight: FontWeight.bold,
-                fontSize: 14,
+              Expanded(
+                child: AppText(
+                  'CHÍNH SÁCH GIA HẠN',
+                  color: Colors.blue.shade700,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 14,
+                ),
               ),
             ],
           ),
@@ -801,21 +938,28 @@ class _ContractRenewalPageState extends State<ContractRenewalPage>
 
   Widget _buildInfoRow(String label, String value, {bool isHighlight = false}) {
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        AppText(
-          label,
-          color: Theme.of(context).colorScheme.onSurfaceVariant,
-          fontSize: 14,
+        Expanded(
+          child: AppText(
+            label,
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+            fontSize: 14,
+          ),
         ),
-        AppText(
-          value,
-          fontWeight: isHighlight ? FontWeight.bold : FontWeight.normal,
-          color:
-              isHighlight
-                  ? Theme.of(context).colorScheme.primary
-                  : Theme.of(context).colorScheme.onSurface,
-          fontSize: 14,
+        const SizedBox(width: 12),
+        Expanded(
+          child: AppText(
+            value,
+            textAlign: TextAlign.right,
+            fontWeight: isHighlight ? FontWeight.bold : FontWeight.normal,
+            color:
+                isHighlight
+                    ? Theme.of(context).colorScheme.primary
+                    : Theme.of(context).colorScheme.onSurface,
+            fontSize: 14,
+          ),
         ),
       ],
     );

@@ -22,11 +22,19 @@ class ContractPaymentCard extends StatelessWidget {
     String amount(num? value) =>
         value == null ? 'Chưa xác định' : money.format(value);
     return ContractSectionCard(
+      key: const ValueKey('contract-payment-summary'),
       title: 'Thanh toán & đặt cọc',
       icon: Icons.payments_outlined,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          AppText(
+            'Chi phí theo hợp đồng',
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: colors.primary,
+          ),
+          const SizedBox(height: AppSizes.spacingM),
           _AmountRow(
             label: 'Tiền thuê (${contract.rentalDays} ngày)',
             value: money.format(contract.rentalTotal),
@@ -37,17 +45,36 @@ class ContractPaymentCard extends StatelessWidget {
             value: money.format(contract.deposit),
           ),
           const SizedBox(height: AppSizes.spacingS),
-          _AmountRow(
-            label: 'Tổng dự kiến',
-            value: money.format(contract.totalAmount),
-          ),
-          const SizedBox(height: 4),
-          AppText(
-            '* Bao gồm tiền thuê và cọc hoàn trả',
-            fontSize: 11,
-            color: colors.onSurfaceVariant,
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: colors.primary.withValues(alpha: .055),
+              borderRadius: BorderRadius.circular(AppSizes.borderRadius),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _AmountRow(
+                  label: 'Tổng dự kiến',
+                  value: money.format(contract.totalAmount),
+                  emphasis: true,
+                ),
+                const SizedBox(height: 4),
+                AppText(
+                  '* Bao gồm tiền thuê và cọc hoàn trả',
+                  fontSize: 11,
+                  color: colors.onSurfaceVariant,
+                ),
+              ],
+            ),
           ),
           const Divider(height: AppSizes.spacingL),
+          const AppText(
+            'Thanh toán đã ghi nhận',
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+          ),
+          const SizedBox(height: AppSizes.spacingS),
           if (payments.successfulDeposits.isNotEmpty)
             ContractInfoTile(
               label: 'Đã thanh toán cọc',
@@ -115,10 +142,51 @@ class ContractPaymentCard extends StatelessWidget {
             value: amount(payments.rentalRemaining),
           ),
           const SizedBox(height: AppSizes.spacingM),
-          ContractInfoTile(
-            label: 'Tổng còn phải thanh toán',
-            value: amount(payments.totalRemaining),
-            icon: Icons.account_balance_wallet_outlined,
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color:
+                  payments.totalRemaining == null
+                      ? colors.surfaceContainerHighest.withValues(alpha: .4)
+                      : colors.primary.withValues(alpha: .065),
+              borderRadius: BorderRadius.circular(AppSizes.borderRadius),
+              border: Border.all(color: colors.outline.withValues(alpha: .4)),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  payments.totalRemaining == null
+                      ? Icons.info_outline
+                      : Icons.account_balance_wallet_outlined,
+                  color: colors.primary,
+                  size: 20,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      AppText(
+                        'Tổng còn phải thanh toán',
+                        fontSize: 12,
+                        color: colors.onSurfaceVariant,
+                      ),
+                      const SizedBox(height: 8),
+                      AppText(
+                        amount(payments.totalRemaining),
+                        fontSize: payments.totalRemaining == null ? 14 : 20,
+                        fontWeight: FontWeight.w700,
+                        color:
+                            payments.totalRemaining == null
+                                ? colors.onSurfaceVariant
+                                : colors.primary,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
           if (payments.totalRemaining == null) ...[
             const SizedBox(height: AppSizes.spacingS),
@@ -144,7 +212,12 @@ class ContractPaymentCard extends StatelessWidget {
 class _AmountRow extends StatelessWidget {
   final String label;
   final String value;
-  const _AmountRow({required this.label, required this.value});
+  final bool emphasis;
+  const _AmountRow({
+    required this.label,
+    required this.value,
+    this.emphasis = false,
+  });
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
@@ -155,8 +228,9 @@ class _AmountRow extends StatelessWidget {
       );
       final valueWidget = AppText(
         value,
-        fontSize: 13,
-        fontWeight: FontWeight.w600,
+        fontSize: emphasis ? 18 : 13,
+        fontWeight: FontWeight.w700,
+        color: emphasis ? Theme.of(context).colorScheme.primary : null,
       );
       if (constraints.maxWidth < 300 ||
           MediaQuery.textScalerOf(context).scale(13) > 18) {

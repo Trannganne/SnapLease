@@ -356,7 +356,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 150));
       expect(find.text('Gia hạn được duyệt – Chờ ký phụ lục'), findsOneWidget);
       expect(find.textContaining(approvedAppendix), findsOneWidget);
-      expect(find.textContaining('Hạn ký: 23/10/2026 11:03'), findsOneWidget);
+      expect(find.text('Hạn ký'), findsOneWidget);
+      expect(find.textContaining('23/10/2026 11:03'), findsOneWidget);
       expect(
         tester
             .widget<PrimaryButton>(
@@ -541,7 +542,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
       expect(
-        find.textContaining(status == 'TU_CHOI' ? rejection : 'Hạn ký:'),
+        find.textContaining(status == 'TU_CHOI' ? rejection : 'Hạn ký'),
         findsWidgets,
       );
       final text =

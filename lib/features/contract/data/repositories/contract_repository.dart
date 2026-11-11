@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show debugPrint, kDebugMode;
 import 'dart:typed_data';
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -7,11 +8,76 @@ import '../../../../core/network/api_client.dart';
 import '../../../../core/network/api_config.dart';
 import '../../domain/models/extension_models.dart';
 import '../../domain/models/settlement_view.dart';
+import '../../domain/models/contract_cancellation_summary.dart';
+import '../../../../core/storage/token_storage.dart';
+import 'package:crypto/crypto.dart';
+import '../../../auth/data/auth_repository.dart';
+
+class HandoverConfirmationFailure implements Exception {
+  final String message;
+  final bool uncertain;
+  const HandoverConfirmationFailure(this.message, {this.uncertain = false});
+
+  @override
+  String toString() => message;
+}
 
 class ContractRepository {
   final Dio _dio;
 
   ContractRepository({Dio? dio}) : _dio = dio ?? ApiClient.instance;
+
+  Future<bool> isCurrentCustomer(String customerId) async {
+    final token = await TokenStorage.getToken();
+    if (token == null || token.isEmpty) return false;
+    final me = await AuthRepository(dio: _dio).getMe(sessionToken: token);
+    return me['vaiTro'] == 'KHACH_HANG' && me['maKhachThue'] == customerId;
+  }
+
+  Future<void> confirmHandover(
+    String id, {
+    required String sessionToken,
+  }) async {
+    try {
+      final response = await _dio.post(
+        '/api/hop-dong/${Uri.encodeComponent(id)}/xac-nhan-ban-giao',
+        options: Options(
+          headers: {'Authorization': 'Bearer $sessionToken'},
+          extra: {ApiClient.boundSession: true},
+        ),
+      );
+      final data = response.data;
+      if (response.statusCode != 200 ||
+          data is! Map ||
+          data['maHopDong'] != id ||
+          data['trangThai'] != 'DANG_THUE' ||
+          data['daXacNhanBanGiao'] != true) {
+        throw const HandoverConfirmationFailure(
+          'Chưa rõ kết quả xác nhận. Vui lòng tải lại hợp đồng để kiểm tra.',
+          uncertain: true,
+        );
+      }
+    } on DioException catch (error) {
+      final status = error.response?.statusCode;
+      final uncertain = status == null || status == 408 || status >= 500;
+      final body = error.response?.data;
+      final message = body is Map ? body['loi'] : null;
+      throw HandoverConfirmationFailure(
+        uncertain
+            ? 'Chưa rõ kết quả xác nhận. Vui lòng tải lại hợp đồng để kiểm tra.'
+            : message is String && message.trim().isNotEmpty
+            ? message
+            : switch (status) {
+              401 => 'Phiên đăng nhập đã hết hạn.',
+              403 => 'Bạn không có quyền xác nhận bàn giao hợp đồng này.',
+              404 || 405 =>
+                'Không tìm thấy hợp đồng hoặc chức năng xác nhận bàn giao trên máy chủ. Vui lòng liên hệ cửa hàng.',
+              _ => 'Không thể xác nhận bàn giao. Vui lòng thử lại sau.',
+            },
+        uncertain: uncertain,
+      );
+    }
+  }
 
   // Only a recovery key is local; financial state always comes from Backend.
   Future<Map<String, dynamic>?> pendingSettlementOperation(String id) async {
@@ -146,7 +212,9 @@ class ContractRepository {
     var row = await getAppendix(id);
     if (row['maBamTepPdf'] == null) {
       if (row['trangThai'] != 'CHO_KY') {
-        throw StateError('Phụ lục không còn chờ ký.');
+        throw StateError(
+          'Chưa có bản PDF đã lưu của phụ lục này. Vui lòng liên hệ cửa hàng.',
+        );
       }
       final bytes = await AppendixPdfService().generate(row);
       try {
@@ -172,23 +240,96 @@ class ContractRepository {
     return Uint8List.fromList(response.data!);
   }
 
-  Future<Map<String, dynamic>> getCancellation(String id) async =>
-      Map<String, dynamic>.from(
+  Future<Map<String, dynamic>> getCancellation(String id) async {
+    try {
+      return Map<String, dynamic>.from(
         (await _dio.get('/api/hop-dong/$id/huy-truoc-ban-giao')).data as Map,
       );
-  Future<void> requestCancellation(String id, String reason) async {
-    try {
-      await _dio.post(
-        '/api/hop-dong/$id/huy-truoc-ban-giao',
-        data: {'lyDo': reason},
-      );
-    } on DioException catch (e) {
-      throw StateError(
-        e.response?.data is Map
-            ? (e.response!.data['loi'] ?? 'Không thể yêu cầu hủy.').toString()
-            : 'Chưa xác định kết quả yêu cầu hủy. Hãy tải lại để đối soát.',
-      );
+    } on DioException catch (error) {
+      throw _cancellationFailure(error);
     }
+  }
+
+  Future<String> cancellationOperationKey(String id) async {
+    final account = await TokenStorage.getAccountId();
+    final token = await TokenStorage.getToken();
+    final scope = sha256.convert(utf8.encode(account ?? token ?? 'signed-out'));
+    return 'cancellation_operation_${scope}_$id';
+  }
+
+  Future<Map<String, dynamic>?> pendingCancellationOperation(String key) async {
+    final raw = (await SharedPreferences.getInstance()).getString(key);
+    return raw == null
+        ? null
+        : Map<String, dynamic>.from(jsonDecode(raw) as Map);
+  }
+
+  Future<void> rememberCancellationOperation(
+    String key,
+    Map<String, dynamic>? value,
+  ) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (value == null) {
+      await prefs.remove(key);
+    } else {
+      await prefs.setString(key, jsonEncode(value));
+    }
+  }
+
+  Future<Map<String, dynamic>> requestCancellation(
+    String id,
+    String reason, {
+    required String operationId,
+    String? sessionToken,
+  }) async {
+    try {
+      final response = await _dio.post(
+        '/api/hop-dong/$id/huy-truoc-ban-giao',
+        data: {'lyDo': reason, 'operationId': operationId},
+        options: Options(
+          headers: {
+            if (sessionToken != null) 'Authorization': 'Bearer $sessionToken',
+          },
+          extra: {ApiClient.boundSession: true},
+        ),
+      );
+      final data = response.data;
+      if (response.statusCode != 200 ||
+          data is! Map ||
+          data['maHopDong'] != id ||
+          data['trangThai'] != 'DA_HUY') {
+        throw const CancellationFailure(
+          'Chưa xác định kết quả hủy. Vui lòng đối soát trước khi thử lại.',
+          uncertain: true,
+        );
+      }
+      return Map<String, dynamic>.from(data);
+    } on DioException catch (e) {
+      throw _cancellationFailure(e);
+    }
+  }
+
+  CancellationFailure _cancellationFailure(DioException error) {
+    final status = error.response?.statusCode;
+    final data = error.response?.data;
+    final uncertain = status == null || status == 408 || status >= 500;
+    return CancellationFailure(
+      uncertain
+          ? 'Chưa xác định kết quả hủy. Vui lòng đối soát; thử lại sẽ giữ nguyên mã thao tác và lý do.'
+          : data is Map && data['loi'] is String
+          ? data['loi'] as String
+          : switch (status) {
+            400 =>
+              'Lý do hoặc mã thao tác hủy không hợp lệ. Lý do tối đa 500 ký tự.',
+            401 => 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.',
+            403 => 'Bạn không có quyền hủy hợp đồng này.',
+            404 => 'Không tìm thấy hợp đồng thuộc tài khoản của bạn.',
+            409 =>
+              'Hợp đồng không còn đủ điều kiện hủy hoặc dữ liệu đã thay đổi. Vui lòng tải lại.',
+            _ => 'Không thể hủy hợp đồng. Vui lòng thử lại.',
+          },
+      uncertain: uncertain,
+    );
   }
 
   Future<ExtensionQuote> previewExtension(String id, DateTime date) async {
@@ -297,70 +438,52 @@ class ContractRepository {
   }
 
   Future<Map<String, dynamic>> getContractById(String contractId) async {
+    Response<dynamic>? response;
     try {
-      final response = await _dio.get('/api/hop-dong/$contractId');
+      response = await _dio.get('/api/hop-dong/$contractId');
       final data = Map<String, dynamic>.from(response.data as Map);
-      final requests = data['yeuCauHuy'];
-      if (data['maHopDong'] == contractId &&
-          data['trangThai'] == 'DA_HUY' &&
-          requests is List &&
-          requests.whereType<Map>().any(
-            (r) => r['trangThai'] == 'DA_DUYET' && r['xuLyLucUtc'] == null,
-          )) {
-        // The detail projection omits processing metadata. Reuse the existing
-        // owner-authorized GET; its failure must not hide a canceled contract.
-        try {
-          final history = (await getCancellation(contractId))['yeuCau'];
-          if (history is List) {
-            data['yeuCauHuy'] =
-                requests.map((row) {
-                  if (row is! Map || row['trangThai'] != 'DA_DUYET') return row;
-                  final matches = history.whereType<Map>().where(
-                    (h) =>
-                        h['maHopDong'] == contractId &&
-                        row['id'] is String &&
-                        (row['id'] as String).isNotEmpty &&
-                        h['id'] == row['id'] &&
-                        h['trangThai'] == 'DA_DUYET',
-                  );
-                  if (matches.length != 1) return row;
-                  final match = matches.single;
-                  return {
-                    ...row,
-                    if (match['xuLyLucUtc'] is String)
-                      'xuLyLucUtc': match['xuLyLucUtc'],
-                    if (match['lyDoXuLy'] is String)
-                      'lyDoXuLy': match['lyDoXuLy'],
-                  };
-                }).toList();
-          }
-        } on DioException {
-          // Known detail fields remain usable when optional history is offline.
-        } on TypeError {
-          // A malformed optional response cannot invent cancellation history.
-        }
+      if (kDebugMode) {
+        debugPrint(
+          '[contracts] endpoint=GET /api/hop-dong/{id} '
+          'status=${response.statusCode ?? 'none'} exception=none',
+        );
       }
       return data;
     } on DioException catch (e) {
-      if (e.response != null &&
-          e.response!.data is Map &&
-          e.response!.data['loi'] != null) {
-        throw Exception(e.response!.data['loi']);
+      if (kDebugMode) {
+        debugPrint(
+          '[contracts] endpoint=GET /api/hop-dong/{id} '
+          'status=${e.response?.statusCode ?? 'none'} '
+          'exception=DioException.${e.type.name}',
+        );
       }
-      throw Exception('Lỗi hệ thống khi tải hợp đồng.');
+      rethrow;
+    } catch (error) {
+      if (kDebugMode) {
+        debugPrint(
+          '[contracts] endpoint=GET /api/hop-dong/{id} '
+          'status=${response?.statusCode ?? 'none'} '
+          'exception=${error.runtimeType}',
+        );
+      }
+      rethrow;
     }
   }
 
   Future<void> cancelContract(String contractId) async {
     try {
-      await _dio.post('/api/hop-dong/$contractId/huy');
-    } on DioException catch (e) {
-      if (e.response != null &&
-          e.response!.data is Map &&
-          e.response!.data['loi'] != null) {
-        throw Exception(e.response!.data['loi']);
+      final response = await _dio.post('/api/hop-dong/$contractId/huy');
+      if (response.statusCode != 200 ||
+          response.data is! Map ||
+          response.data['maHopDong'] != contractId ||
+          response.data['trangThai'] != 'DA_HUY') {
+        throw const CancellationFailure(
+          'Chưa xác định kết quả hủy trước ký. Vui lòng tải lại để đối soát.',
+          uncertain: true,
+        );
       }
-      throw Exception('Lỗi hệ thống khi hủy hợp đồng.');
+    } on DioException catch (e) {
+      throw _cancellationFailure(e);
     }
   }
 }

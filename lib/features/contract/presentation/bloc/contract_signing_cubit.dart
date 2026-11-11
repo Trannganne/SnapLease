@@ -1,3 +1,4 @@
+import 'package:rentcam/core/network/customer_error_message.dart';
 import 'dart:typed_data';
 import 'dart:async';
 import '../../../../core/storage/token_storage.dart';
@@ -55,7 +56,7 @@ class ContractSigningCubit extends Cubit<ContractSigningState> {
       );
     } catch (e) {
       if (isClosed || generation != _generation) return;
-      emit(ContractSigningFailure(e.toString()));
+      emit(ContractSigningFailure(customerErrorMessage(e)));
     }
   }
 
@@ -91,7 +92,7 @@ class ContractSigningCubit extends Cubit<ContractSigningState> {
       emit(ContractSigningSuccess(updatedContract));
     } catch (e) {
       if (isClosed || generation != _generation) return;
-      emit(ContractSigningFailure(e.toString()));
+      emit(ContractSigningFailure(customerErrorMessage(e)));
     }
   }
 }

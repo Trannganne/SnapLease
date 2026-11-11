@@ -1,3 +1,4 @@
+import 'package:rentcam/core/network/customer_error_message.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -7,15 +8,16 @@ import 'package:intl/intl.dart';
 import '../../../core/widgets/app_text.dart';
 import '../../../core/formatters/app_money_formatter.dart';
 import '../../../core/constants/app_sizes.dart';
-import 'widgets/contract_handover_card.dart';
+import 'widgets/contract_rental_devices_section.dart';
 import 'tracking/bloc/contract_tracking_state.dart';
 import 'tracking/widgets/contract_status_steps.dart';
-import 'tracking/widgets/contract_tracking_summary_card.dart';
+import 'tracking/widgets/contract_status_badge.dart';
 import 'tracking/widgets/current_contract_status_card.dart';
 import 'tracking/widgets/contract_progress_timeline.dart';
 import 'tracking/models/contract_tracking_view_data.dart';
 import 'widgets/contract_section_card.dart';
 import 'widgets/contract_payment_card.dart';
+import 'widgets/contract_promotion_card.dart';
 import '../../branches/presentation/branch_map_card.dart';
 import '../../identity_verification/presentation/widgets/verification_progress.dart';
 import '../services/contract_pdf_service.dart';
@@ -29,11 +31,14 @@ import 'renewal/contract_renewal_page.dart';
 import '../../../core/widgets/snap_loading_view.dart';
 import '../../../core/widgets/retro_camera_loader.dart';
 import '../../review/presentation/widgets/review_device_picker.dart';
-import '../domain/models/rental_terms.dart';
 import '../../../core/navigation/app_route_observer.dart';
+import '../../catalog/data/catalog_repository.dart';
 import 'widgets/contract_extension_card.dart';
 import 'widgets/contract_settlement_card.dart';
 import 'widgets/contract_return_warning.dart';
+import 'widgets/contract_cancellation_card.dart';
+import 'widgets/contract_cancellation_sheet.dart';
+import 'widgets/contract_handover_confirmation_card.dart';
 
 class ContractPage extends StatefulWidget {
   final String contractId;
@@ -41,6 +46,7 @@ class ContractPage extends StatefulWidget {
   final String? appendixId;
   final ContractRepository? repository;
   final ContractDocumentRepository? documentRepository;
+  final CatalogRepository? imageRepository;
 
   const ContractPage({
     super.key,
@@ -49,6 +55,7 @@ class ContractPage extends StatefulWidget {
     this.appendixId,
     this.repository,
     this.documentRepository,
+    this.imageRepository,
   });
 
   @override
@@ -64,8 +71,7 @@ class _ContractPageState extends State<ContractPage>
   String? errorMessage;
   bool hasPendingPayment = false;
   bool hasSuccessPayment = false;
-  String _cancellationDraft = '';
-  bool _requestingCancellation = false;
+  bool _cancellationSheetOpen = false;
 
   late ContractDetailCubit _detailCubit;
   late ContractDocumentCubit _documents;
@@ -207,11 +213,9 @@ class _ContractPageState extends State<ContractPage>
       );
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(error.toString().replaceFirst('Exception: ', '')),
-        ),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(customerErrorMessage(error))));
     } finally {
       if (mounted) setState(() => _sharingPdf = false);
     }
@@ -226,94 +230,35 @@ class _ContractPageState extends State<ContractPage>
   }
 
   Future<void> _confirmCancellation() async {
-    if (contract?.status != 'CHO_KY') {
-      if (_requestingCancellation) return;
-      final reason = TextEditingController(text: _cancellationDraft);
-      final accepted = await showDialog<bool>(
-        context: context,
-        builder:
-            (dialog) => AlertDialog(
-              title: const Text('Yêu cầu hủy trước bàn giao'),
-              content: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Text(
-                      'Cửa hàng sẽ duyệt nếu chưa bàn giao. Khấu trừ 0%/30%/100% tiền cọc đã thu theo mốc 48/24 giờ tại lúc gửi. Khoản phải hoàn được theo dõi riêng, chưa có nghĩa đã chuyển hoàn.',
-                    ),
-                    TextField(
-                      controller: reason,
-                      maxLength: 500,
-                      maxLines: 3,
-                      decoration: const InputDecoration(labelText: 'Lý do hủy'),
-                    ),
-                  ],
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(dialog).pop(false),
-                  child: const Text('Đóng'),
-                ),
-                TextButton(
-                  onPressed: () => Navigator.of(dialog).pop(true),
-                  child: const Text('Gửi yêu cầu'),
-                ),
-              ],
-            ),
-      );
-      final text = reason.text.trim();
-      _cancellationDraft = reason.text;
-      reason.dispose();
-      if (accepted != true || text.isEmpty || !mounted) return;
-      setState(() => _requestingCancellation = true);
-      try {
-        await _detailCubit.requestCancellation(text);
-        _cancellationDraft = '';
-      } catch (e) {
-        if (mounted) {
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(SnackBar(content: Text(e.toString())));
-        }
-      } finally {
-        if (mounted) setState(() => _requestingCancellation = false);
-      }
-      return;
-    }
-    final shouldCancel = await showDialog<bool>(
-      context: context,
-      builder:
-          (dialogContext) => AlertDialog(
-            title: const AppText('Hủy hợp đồng', fontWeight: FontWeight.bold),
-            content: const AppText(
-              'Bạn có chắc muốn hủy hợp đồng đang chờ ký này? Lượt giữ chỗ cũng sẽ bị hủy.',
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(dialogContext).pop(false),
-                child: const AppText('Đóng'),
-              ),
-              TextButton(
-                onPressed: () => Navigator.of(dialogContext).pop(true),
-                child: const AppText('Hủy', color: Colors.red),
-              ),
-            ],
-          ),
-    );
-    if (shouldCancel != true || !mounted) return;
+    if (_cancellationSheetOpen || _detailCubit.state.cancellation.busy) return;
+    _cancellationSheetOpen = true;
+    final cancelledId = widget.contractId;
+    final beforeSignature = contract?.status == 'CHO_KY';
     try {
-      setState(() => isLoading = true);
-      await _detailCubit.cancelContract();
-      if (!mounted) return;
-      context.read<RentalBloc>().add(const ClearRentalSession());
-      context.pop();
-    } catch (error) {
-      if (!mounted) return;
-      setState(() => isLoading = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(error.toString().replaceAll('Exception: ', ''))),
+      final confirmed = await showModalBottomSheet<bool>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        showDragHandle: true,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(
+            top: Radius.circular(AppSizes.borderRadius * 3),
+          ),
+        ),
+        builder: (_) => ContractCancellationSheet(cubit: _detailCubit),
       );
+      if (confirmed == true && beforeSignature && mounted) {
+        try {
+          final rental = context.read<RentalBloc>();
+          if (rental.state.contractId == cancelledId) {
+            rental.add(const ClearRentalSession());
+          }
+        } on ProviderNotFoundException {
+          // Standalone detail routes may have no active rental draft to clear.
+        }
+      }
+    } finally {
+      _cancellationSheetOpen = false;
     }
   }
 
@@ -423,26 +368,28 @@ class _ContractPageState extends State<ContractPage>
           ),
           title: const AppText(
             'Hợp đồng thuê',
-            fontSize: 16,
+            fontSize: 18,
             fontWeight: FontWeight.w600,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
           centerTitle: true,
           actions: [
-            if ((contract?.status == 'CHO_KY' ||
-                    (['DA_KY', 'CHO_BAN_GIAO'].contains(contract?.status) &&
-                        contract?.termsVersion == RentalTerms.version &&
-                        contract?.termsAccepted == true)) &&
-                contract?.cancellations.any(
-                      (x) => x['trangThai'] == 'CHO_XAC_NHAN',
-                    ) !=
-                    true)
+            if (['CHO_KY', 'DA_KY', 'CHO_BAN_GIAO'].contains(contract?.status))
               TextButton(
-                onPressed: _confirmCancellation,
+                key: const ValueKey('contract-cancel-action'),
+                onPressed:
+                    contract?.cancellationBlockedReason == null &&
+                            !_detailCubit.state.loading &&
+                            !_detailCubit.state.cancellation.busy
+                        ? _confirmCancellation
+                        : null,
                 child: AppText(
-                  'Hủy',
-                  color: colors.error,
+                  'Hủy hợp đồng',
+                  color:
+                      contract?.cancellationBlockedReason == null
+                          ? colors.error
+                          : colors.onSurfaceVariant,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -450,13 +397,10 @@ class _ContractPageState extends State<ContractPage>
         ),
         body: SnapLoadingOverlay(
           loading:
-              _requestingCancellation ||
               (_sharingPdf && _sharingPdfContractId == widget.contractId) ||
               (isLoading && contract != null),
           message:
-              _requestingCancellation
-                  ? 'Đang gửi yêu cầu hủy'
-                  : _sharingPdf
+              _sharingPdf
                   ? 'Đang tải tài liệu hợp đồng'
                   : 'Đang xử lý hợp đồng thuê',
           avoidKeyboardInsets: false,
@@ -506,17 +450,18 @@ class _ContractPageState extends State<ContractPage>
     final current = contract!;
     final status = ContractTrackingState.parseStatus(current.status);
     final viewData = ContractTrackingViewData.fromContract(current, status);
+    final renewalBlockedReason =
+        current.status == 'DANG_THUE'
+            ? current.returnDeadline.extensionUnavailableReasonAt(
+              DateTime.now(),
+            )
+            : null;
     final sections = <Widget>[
       if (errorMessage != null) _notice(errorMessage!, isError: true),
-      ContractStatusSteps(status: status),
-      ContractTrackingSummaryCard(
-        key: const ValueKey('contract-summary'),
-        contract: current,
-        status: status,
-        showRentalDetails: true,
-        onCopy: _copyContractId,
-        onTrack: _openTracking,
-      ),
+      if (renewalBlockedReason != null) _notice(renewalBlockedReason),
+      if (['CHO_KY', 'DA_KY', 'CHO_BAN_GIAO'].contains(current.status) &&
+          current.cancellationBlockedReason != null)
+        _notice(current.cancellationBlockedReason!),
       if (current.status == 'CHO_KY') ...[
         const VerificationProgress(currentStep: 4, totalSteps: 4),
         const ContractSectionCard(
@@ -527,6 +472,35 @@ class _ContractPageState extends State<ContractPage>
           ),
         ),
       ],
+      _buildSummary(),
+      ContractStatusSteps(status: status),
+      _buildParties(),
+      ContractRentalDevicesSection(
+        contract: current,
+        repository: widget.repository,
+        imageRepository: widget.imageRepository,
+      ),
+      if (_detailCubit.state.showHandoverConfirmation)
+        ContractHandoverConfirmationCard(
+          state: _detailCubit.state,
+          onAgreed: _detailCubit.agreeToHandover,
+          onConfirm: _detailCubit.confirmHandover,
+          onReload: () => _detailCubit.load(force: true),
+        ),
+      _buildPickup(),
+      if (current.promotion?.isApplied == true)
+        ContractPromotionCard(promotion: current.promotion!),
+      ContractPaymentCard(
+        contract: current,
+        onViewPayments: () => _navigateTo('/payment'),
+      ),
+      if (['DANG_THUE', 'CHO_HOAN_TRA', 'HOAN_THANH'].contains(current.status))
+        ContractSettlementCard(
+          devices: current.assignedDevices,
+          settlement: _detailCubit.state.settlement,
+          onOpen:
+              () => context.push('/contract/${widget.contractId}/settlement'),
+        ),
       CurrentContractStatusCard(viewData: viewData),
       ContractReturnWarning(
         deadline: current.returnDeadline,
@@ -536,8 +510,16 @@ class _ContractPageState extends State<ContractPage>
         ContractExtensionCard(
           extension: current.latestExtension!,
           effectiveReturn: current.effectiveReturnDate,
+          onViewPdf:
+              current.latestExtension!.isEffective &&
+                      current.latestExtension!.id.isNotEmpty
+                  ? () => context.push(
+                    '/contract/appendix/${Uri.encodeComponent(current.latestExtension!.id)}/pdf',
+                    extra: current,
+                  )
+                  : null,
           onOpen:
-              current.status == 'DA_HUY'
+              current.status == 'DA_HUY' || current.latestExtension!.isEffective
                   ? null
                   : () async {
                     await context.push(
@@ -556,28 +538,8 @@ class _ContractPageState extends State<ContractPage>
                   ? 'Xem và ký phụ lục'
                   : 'Xem kết quả gia hạn',
         ),
-      if (current.cancellations.isNotEmpty)
-        ContractSectionCard(
-          title: 'Yêu cầu hủy và khoản phải hoàn',
-          icon: Icons.receipt_long_outlined,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              for (final request in current.cancellations)
-                Text(
-                  '${request['trangThai'] == 'CHO_XAC_NHAN'
-                      ? 'Đang chờ duyệt hủy'
-                      : request['trangThai'] == 'DA_DUYET'
-                      ? 'Đã duyệt hủy'
-                      : request['trangThai']}\nKhấu trừ: ${request['tienKhauTru']}đ\nCọc phải hoàn: ${request['tienCocPhaiHoan']}đ\nTiền thuê phải hoàn: ${request['tienThuePhaiHoan']}đ\nThu thừa phải hoàn đủ: ${request['tienThuThuaPhaiHoan'] ?? 0}đ',
-                ),
-              for (final refund in current.cancellationRefunds)
-                Text(
-                  '${refund['loaiThanhToan']}: ${refund['soTien']}đ — ${refund['trangThai'] == 'DA_HOAN' ? 'Đã xác nhận hoàn thực tế' : 'Đang theo dõi, chưa xác nhận hoàn'}',
-                ),
-            ],
-          ),
-        ),
+      if (current.status == 'DA_HUY')
+        ContractCancellationCard(contract: current),
       if (current.lateReturn?['apDungChinhSachMoi'] == true &&
           _detailCubit.state.settlement?.isFinal != true)
         ContractSectionCard(
@@ -602,25 +564,7 @@ class _ContractPageState extends State<ContractPage>
         title: 'Tiến trình hợp đồng',
         steps: viewData.timelineSteps,
       ),
-      _buildPickup(),
-      ContractHandoverCard(
-        contract: current,
-        repository: widget.repository,
-        showSchedule: false,
-      ),
-      ContractPaymentCard(
-        contract: current,
-        onViewPayments: () => _navigateTo('/payment'),
-      ),
-      if (['DANG_THUE', 'CHO_HOAN_TRA', 'HOAN_THANH'].contains(current.status))
-        ContractSettlementCard(
-          devices: current.assignedDevices,
-          settlement: _detailCubit.state.settlement,
-          onOpen:
-              () => context.push('/contract/${widget.contractId}/settlement'),
-        ),
       _buildLegal(),
-      _buildParties(),
       _buildNotices(),
       if (current.status == 'CHO_KY') _buildAcceptance(),
     ];
@@ -649,6 +593,91 @@ class _ContractPageState extends State<ContractPage>
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildSummary() {
+    final current = contract!;
+    final colors = Theme.of(context).colorScheme;
+    final format = DateFormat('dd/MM/yyyy');
+    return ContractSectionCard(
+      key: const ValueKey('contract-summary'),
+      title: 'Thông tin hợp đồng',
+      icon: Icons.description_outlined,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Align(
+            alignment: Alignment.centerLeft,
+            child: ContractStatusBadge(
+              status: ContractTrackingState.parseStatus(current.status),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: colors.primary.withValues(alpha: .045),
+              borderRadius: BorderRadius.circular(AppSizes.borderRadius),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const AppText('Mã hợp đồng', fontSize: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: SelectableText(
+                        current.contractId,
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: colors.primary,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Sao chép mã hợp đồng',
+                      onPressed: _copyContractId,
+                      icon: const Icon(Icons.copy_outlined, size: 18),
+                    ),
+                  ],
+                ),
+                _summaryLine('Ngày lập', format.format(current.date)),
+                const SizedBox(height: 8),
+                _summaryLine('Chi nhánh lập', current.branchName),
+                const SizedBox(height: 8),
+                _summaryLine(
+                  'Lịch thuê',
+                  '${format.format(current.pickupDate)} → ${format.format(current.effectiveReturnDate)}',
+                ),
+              ],
+            ),
+          ),
+          if (current.proposedReturnDate != null) ...[
+            const SizedBox(height: 8),
+            AppText(
+              'Gia hạn chờ duyệt • Ngày đề nghị: ${format.format(current.proposedReturnDate!)}',
+              fontSize: 13,
+              color: colors.primary,
+            ),
+          ],
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            key: const ValueKey('contract-open-tracking'),
+            onPressed: _openTracking,
+            icon: const Icon(Icons.timeline_outlined, size: 18),
+            label: const Text(
+              'Theo dõi trạng thái',
+              textAlign: TextAlign.center,
+            ),
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size(0, 48),
+              padding: const EdgeInsets.all(12),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -698,6 +727,30 @@ class _ContractPageState extends State<ContractPage>
       ),
     );
   }
+
+  Widget _summaryLine(String label, String value) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Expanded(
+        flex: 2,
+        child: AppText(
+          label,
+          fontSize: 12,
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
+        ),
+      ),
+      const SizedBox(width: 12),
+      Expanded(
+        flex: 3,
+        child: AppText(
+          _value(value),
+          fontSize: 12,
+          fontWeight: FontWeight.w500,
+          textAlign: TextAlign.right,
+        ),
+      ),
+    ],
+  );
 
   Widget _buildLegal() {
     final current = contract!;
@@ -797,27 +850,45 @@ class _ContractPageState extends State<ContractPage>
   }
 
   Widget _buildParties() => ContractSectionCard(
-    title: 'Thông tin hợp đồng và các bên',
+    key: const ValueKey('contract-parties'),
+    title: 'Thông tin các bên',
     icon: Icons.people_outline,
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _field('Ngày lập', DateFormat('dd/MM/yyyy').format(contract!.date)),
-        const Divider(height: AppSizes.spacingL),
-        _party(
-          'BÊN CHO THUÊ',
-          Icons.storefront_outlined,
-          contract!.lessorName,
-          [
-            _field('Địa chỉ', contract!.lessorAddress),
-            _field('Hotline', contract!.lessorPhone),
-          ],
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final lessor = _party(
+              'BÊN CHO THUÊ',
+              Icons.storefront_outlined,
+              contract!.lessorName,
+              [
+                _field('Địa chỉ', contract!.lessorAddress),
+                _field('Hotline', contract!.lessorPhone),
+              ],
+            );
+            final lessee =
+                _party('BÊN THUÊ', Icons.person_outline, contract!.lesseeName, [
+                  _field('CCCD', contract!.lesseeId),
+                  _field('SĐT', contract!.lesseePhone),
+                ]);
+            if (constraints.maxWidth < 300 ||
+                MediaQuery.textScalerOf(context).scale(13) > 17) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [lessor, const SizedBox(height: 12), lessee],
+              );
+            }
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: lessor),
+                const SizedBox(width: 12),
+                Expanded(child: lessee),
+              ],
+            );
+          },
         ),
-        const SizedBox(height: AppSizes.spacingM),
-        _party('BÊN THUÊ', Icons.person_outline, contract!.lesseeName, [
-          _field('CCCD', contract!.lesseeId),
-          _field('SĐT', contract!.lesseePhone),
-        ]),
       ],
     ),
   );
@@ -905,6 +976,7 @@ class _ContractPageState extends State<ContractPage>
     List<Widget> details,
   ) => ContractInfoTile(
     label: title,
+    labelColor: Theme.of(context).colorScheme.primary,
     value: _value(name),
     icon: icon,
     action: Column(
@@ -996,30 +1068,68 @@ class _ContractPageState extends State<ContractPage>
                 ),
                 const SizedBox(height: AppSizes.spacingS),
               ],
-              ElevatedButton(
-                key: const ValueKey('contract-primary-action'),
-                onPressed: _primaryAction,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: colors.primary,
-                  foregroundColor: colors.onPrimary,
-                  minimumSize: const Size(0, AppSizes.buttonHeight),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 14,
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(AppSizes.borderRadius),
-                  ),
-                  elevation: 0,
-                ),
-                child: Text(
-                  _primaryLabel!,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final total = Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      AppText(
+                        'Tổng dự kiến',
+                        fontSize: 11,
+                        color: colors.onSurfaceVariant,
+                      ),
+                      const SizedBox(height: 4),
+                      AppText(
+                        const AppMoneyFormatter().format(contract!.totalAmount),
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                        color: colors.primary,
+                      ),
+                    ],
+                  );
+                  final action = ElevatedButton(
+                    key: const ValueKey('contract-primary-action'),
+                    onPressed: _primaryAction,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: colors.primary,
+                      foregroundColor: colors.onPrimary,
+                      minimumSize: const Size(0, AppSizes.buttonHeight),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 14,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(
+                          AppSizes.borderRadius,
+                        ),
+                      ),
+                      elevation: 0,
+                    ),
+                    child: Text(
+                      _primaryLabel!,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  );
+                  if (constraints.maxWidth < 360 ||
+                      MediaQuery.textScalerOf(context).scale(14) > 18) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [total, const SizedBox(height: 12), action],
+                    );
+                  }
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Expanded(child: total),
+                      const SizedBox(width: 12),
+                      Expanded(flex: 2, child: action),
+                    ],
+                  );
+                },
               ),
             ],
           ),

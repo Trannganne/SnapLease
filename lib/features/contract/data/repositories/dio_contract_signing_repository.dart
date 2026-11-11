@@ -1,35 +1,23 @@
 import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import '../../../../core/network/api_client.dart';
+import '../../../../core/network/customer_error_message.dart';
 import '../../../../core/formatters/rental_time_formatter.dart';
 import '../../domain/repositories/contract_signing_repository.dart';
 import '../../services/contract_pdf_service.dart';
 
 String _otpFailureMessage(DioException error, String action) {
-  final body = error.response?.data;
-  if (body is Map) {
-    for (final key in const ['loi', 'title', 'detail']) {
-      final value = body[key];
-      if (value is String && value.trim().isNotEmpty) return value.trim();
-    }
-  }
-  final status = error.response?.statusCode;
-  if (status != null) {
-    if (status >= 500) {
-      return 'Máy chủ gặp lỗi khi $action (HTTP $status). Vui lòng liên hệ hỗ trợ.';
-    }
-    return 'Yêu cầu không được chấp nhận khi $action (HTTP $status).';
-  }
+  final message = customerErrorMessage(error);
   switch (error.type) {
     case DioExceptionType.connectionTimeout:
     case DioExceptionType.sendTimeout:
     case DioExceptionType.receiveTimeout:
       // A timeout does not prove that the signing request was not processed.
-      return 'Hết thời gian chờ khi $action. Chưa xác định kết quả; vui lòng tải lại trạng thái trước khi thử lại.';
+      return '$message Chưa xác định kết quả; vui lòng tải lại trạng thái trước khi thử lại.';
     case DioExceptionType.connectionError:
-      return 'Không thể kết nối máy chủ khi $action. Vui lòng kiểm tra kết nối.';
+      return message;
     default:
-      return 'Không thể hoàn tất $action. Vui lòng tải lại trạng thái.';
+      return message;
   }
 }
 

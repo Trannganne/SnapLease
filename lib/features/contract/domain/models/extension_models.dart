@@ -8,6 +8,7 @@ class ExtensionSummary {
   final DateTime? proposedReturn;
   final DateTime? signingDeadlineUtc;
   final String? reason;
+  final String? notes;
   final num? fee;
   final DateTime? previousReturn;
   const ExtensionSummary({
@@ -16,6 +17,7 @@ class ExtensionSummary {
     this.proposedReturn,
     this.signingDeadlineUtc,
     this.reason,
+    this.notes,
     this.fee,
     this.previousReturn,
   });
@@ -43,7 +45,13 @@ class ExtensionSummary {
                 deadline.millisecond,
                 deadline.microsecond,
               ),
-      reason: (row['lyDoDong'] ?? row['ghiChu'])?.toString(),
+      reason:
+          (row['lyDoDong'] ??
+                  (row['trangThai'] == 'TU_CHOI'
+                      ? row['ghiChu'] ?? row['lyDoGiaHan']
+                      : row['lyDoGiaHan'] ?? row['ghiChu']))
+              ?.toString(),
+      notes: row['ghiChu']?.toString(),
       fee: row['chiPhiPhatSinh'] is num ? row['chiPhiPhatSinh'] as num : null,
     );
   }
@@ -83,6 +91,8 @@ class ExtensionSummary {
       signingDeadlineUtc != null &&
       serverUtc.toUtc().isBefore(signingDeadlineUtc!);
 
+  bool get isEffective => status == 'DA_HIEU_LUC' || status == 'DA_XAC_NHAN';
+
   String? get listMessage {
     if (status == 'DA_XAC_NHAN' || status == 'DA_HIEU_LUC') return null;
     final parts = <String>[label];
@@ -100,6 +110,61 @@ class ExtensionSummary {
       parts.add('Lý do: $reason');
     }
     return parts.join('\n');
+  }
+}
+
+/// The short consent summary uses the same frozen agreement as the PDF.
+class AppendixAgreement {
+  final DateTime previousReturn;
+  final DateTime newReturn;
+  final num days;
+  final num fee;
+  final String payment;
+
+  const AppendixAgreement({
+    required this.previousReturn,
+    required this.newReturn,
+    required this.days,
+    required this.fee,
+    required this.payment,
+  });
+
+  factory AppendixAgreement.fromJson(Map<String, dynamic> row) {
+    // Validate agreed clauses without repeating them in the consent dialog.
+    appendixTermsText(row);
+    final snapshot = jsonDecode(row['noiDungJson'] as String) as Map;
+    final previous = DateTime.tryParse(snapshot['HieuLucTu']?.toString() ?? '');
+    final extended = DateTime.tryParse(snapshot['ThoiHanTraMoi']?.toString() ?? '');
+    final days = snapshot['soNgay'];
+    final fee = snapshot['ChiPhiPhatSinh'];
+    final payment = snapshot['thanhToan'];
+    if (row['maPhuLuc'] is! String ||
+        (row['maPhuLuc'] as String).trim().isEmpty ||
+        row['maHopDong'] is! String ||
+        (row['maHopDong'] as String).trim().isEmpty ||
+        snapshot['MaPhuLuc'] != row['maPhuLuc'] ||
+        snapshot['MaHopDong'] != row['maHopDong'] ||
+        previous == null ||
+        extended == null ||
+        days is! num ||
+        !days.isFinite ||
+        days <= 0 ||
+        fee is! num ||
+        !fee.isFinite ||
+        fee < 0 ||
+        payment is! String ||
+        payment.trim().isEmpty) {
+      throw const FormatException(
+        'Phụ lục thiếu hoặc không khớp nội dung đã xác nhận.',
+      );
+    }
+    return AppendixAgreement(
+      previousReturn: previous,
+      newReturn: extended,
+      days: days,
+      fee: fee,
+      payment: payment.trim(),
+    );
   }
 }
 

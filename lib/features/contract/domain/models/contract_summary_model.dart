@@ -9,11 +9,15 @@ class ContractSummaryModel {
   final String imagePath;
   final String deviceName;
   final String packageInfo;
-  final DateTime pickupDate;
-  final DateTime returnDate;
+  final DateTime? pickupDate;
+  final DateTime? returnDate;
   final String branchName;
   final String? statusAlertMessage;
-  final num totalAmount;
+  final num? totalAmount;
+  final DateTime? bookedAt;
+  final int? deviceCount;
+  final num? paidAmount;
+  final num? depositAmount;
   final String? originalStatus;
   final ExtensionSummary? extension;
   final ContractReturnDeadline? returnDeadline;
@@ -32,5 +36,22 @@ class ContractSummaryModel {
     this.originalStatus,
     this.extension,
     this.returnDeadline,
+    this.bookedAt,
+    this.deviceCount,
+    this.paidAmount,
+    this.depositAmount,
+  });
+}
+
+class RentalJournal {
+  final int? bookedCount;
+  final int? cancelledCount;
+  final num? totalPaid;
+  final List<ContractSummaryModel> contracts;
+  const RentalJournal({
+    this.bookedCount,
+    this.cancelledCount,
+    this.totalPaid,
+    this.contracts = const [],
   });
 }

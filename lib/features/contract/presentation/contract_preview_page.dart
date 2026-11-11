@@ -1,3 +1,4 @@
+import 'package:rentcam/core/network/customer_error_message.dart';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:printing/printing.dart';
@@ -104,9 +105,7 @@ class _ContractPreviewPageState extends State<ContractPreviewPage> {
               } catch (e) {
                 if (context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(e.toString().replaceAll('Exception: ', '')),
-                    ),
+                    SnackBar(content: Text(customerErrorMessage(e))),
                   );
                 }
               }
@@ -133,7 +132,7 @@ class _ContractPreviewPageState extends State<ContractPreviewPage> {
                 const Icon(Icons.error_outline, color: Colors.red, size: 48),
                 const SizedBox(height: 16),
                 AppText(
-                  error.toString().replaceAll('Exception: ', ''),
+                  customerErrorMessage(error),
                   color: Colors.red,
                   textAlign: TextAlign.center,
                 ),

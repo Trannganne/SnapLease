@@ -2,6 +2,9 @@ import '../domain/models/handover_models.dart';
 import '../domain/models/contract_payment_summary.dart';
 import '../services/contract_pdf_service.dart';
 import '../../../core/formatters/rental_time_formatter.dart';
+import '../domain/models/contract_cancellation_summary.dart';
+import '../domain/models/rental_terms.dart';
+import '../domain/models/contract_promotion.dart';
 
 class ContractDetailData {
   final ContractModel contract;
@@ -69,8 +72,29 @@ class ContractDetailData {
     final names =
         booked.map((row) => row.name).where((name) => name.isNotEmpty).toSet();
     final quantity = booked.fold<int>(0, (sum, row) => sum + row.quantity);
+    // Match RentalPolicy.CanUseExtensionTerms for older detail responses that
+    // omit the permission flag. An explicit backend denial always takes priority.
+    final canUseExtensionTerms =
+        json['daDongYDieuKhoan'] == true &&
+        [
+          RentalTerms.version,
+          '2026-10-20',
+          '1.0',
+        ].contains(json['phienBanDieuKhoan']);
+    CancellationReconciliation? cancellationReconciliation;
+    if (json['doiSoatHuy'] is Map) {
+      try {
+        cancellationReconciliation = CancellationReconciliation.fromJson(
+          Map<String, dynamic>.from(json['doiSoatHuy'] as Map),
+          requestedId,
+        );
+      } on FormatException {
+        // Missing/mismatched optional finance never becomes an invented amount.
+      }
+    }
     return ContractDetailData(
       ContractModel(
+        cancellationReconciliation: cancellationReconciliation,
         serverTimeUtc:
             json['thoiGianServer'] is String
                 ? RentalTimeFormatter.instant(
@@ -79,7 +103,15 @@ class ContractDetailData {
                 : null,
         receivedAtUtc: DateTime.now().toUtc(),
         backendEffectiveReturnDate: apiDate(json['thoiHanTraHieuLuc']),
-        canExtend: json['coTheYeuCauGiaHan'] == true,
+        canExtend:
+            json['coTheYeuCauGiaHan'] is bool
+                ? json['coTheYeuCauGiaHan'] as bool
+                : canUseExtensionTerms,
+        extensionBlockedReason:
+            json['lyDoKhongTheGiaHan'] as String? ??
+            (canUseExtensionTerms
+                ? null
+                : 'Cần cửa hàng kiểm tra điều khoản/bằng chứng đã ký trước khi báo giá gia hạn.'),
         lateReturn:
             json['tienTraTre'] is Map
                 ? Map<String, dynamic>.from(json['tienTraTre'] as Map)
@@ -89,10 +121,21 @@ class ContractDetailData {
                 .map((j) => Map<String, dynamic>.from(j as Map))
                 .toList(),
         cancellationRefunds:
-            (json['hoanTienHuy'] as List? ?? [])
-                .map((j) => Map<String, dynamic>.from(j as Map))
+            apiRows(json['hoanTienHuy'] ?? json['hoanTien'])
+                .where(
+                  (row) =>
+                      (row['maHopDong'] == null ||
+                          row['maHopDong'] == requestedId) &&
+                      (row['maDoiSoatHuyHopDong'] == null ||
+                          row['maDoiSoatHuyHopDong'] == requestedId),
+                )
                 .toList(),
         contractId: id!,
+        customerId: json['maKhachThue'] as String?,
+        daXacNhanBanGiao:
+            json['daXacNhanBanGiao'] is bool
+                ? json['daXacNhanBanGiao'] as bool
+                : null,
         date: created,
         lessorName: 'SNAPLEASE',
         lessorAddress: branch['diaChi'] as String? ?? '',
@@ -114,6 +157,13 @@ class ContractDetailData {
         rentalTotal: rental,
         deposit: deposit,
         totalAmount: rental + deposit,
+        originalCatalogTotal: optionalPromotionNumber(json['tongTienGoc']),
+        promotion:
+            json['khuyenMaiDaApDung'] is Map
+                ? ContractPromotion.fromJson(
+                  Map<String, dynamic>.from(json['khuyenMaiDaApDung'] as Map),
+                )
+                : null,
         status: json['trangThai'] as String?,
         extensions: List.unmodifiable(apiRows(json['phuLuc'])),
         bookedDevices: booked,

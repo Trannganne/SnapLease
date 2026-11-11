@@ -56,17 +56,21 @@ class ContractInfoTile extends StatelessWidget {
   final String value;
   final IconData icon;
   final Widget? action;
+  final Color? labelColor; // Thêm màu tiêu đề tùy chọn
+
   const ContractInfoTile({
     super.key,
     required this.label,
     required this.value,
     required this.icon,
     this.action,
+    this.labelColor,
   });
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+
     return Container(
       padding: const EdgeInsets.all(AppSizes.spacingS + 4),
       decoration: BoxDecoration(
@@ -88,7 +92,8 @@ class ContractInfoTile extends StatelessWidget {
                     AppText(
                       label,
                       fontSize: 12,
-                      color: colors.onSurfaceVariant,
+                      color: labelColor ?? colors.onSurfaceVariant,
+                      fontWeight: FontWeight.w600,
                     ),
                     const SizedBox(height: 4),
                     AppText(value, fontSize: 13, fontWeight: FontWeight.w500),

@@ -1,3 +1,4 @@
+import 'helpers/catalog_image_stub.dart';
 import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -14,7 +15,7 @@ import 'package:rentcam/features/contract/presentation/tracking/models/contract_
 import 'package:rentcam/features/contract/presentation/tracking/widgets/contract_progress_timeline.dart';
 import 'package:rentcam/features/contract/presentation/tracking/widgets/contract_status_steps.dart';
 import 'package:rentcam/features/contract/presentation/tracking/widgets/current_contract_status_card.dart';
-import 'package:rentcam/features/contract/presentation/widgets/contract_handover_card.dart';
+import 'package:rentcam/features/contract/presentation/widgets/contract_rental_devices_section.dart';
 import 'package:rentcam/features/contract/presentation/widgets/contract_payment_card.dart';
 import 'contract_handover_test.dart' show fixture;
 
@@ -284,7 +285,7 @@ void main() {
   }
 
   test(
-    'optional owner-authorized history enriches only the matching approved request',
+    'legacy request projection never replaces current direct cancellation reconciliation',
     () async {
       final data =
           cancelled()
@@ -319,14 +320,8 @@ void main() {
       final result = await ContractRepository(
         dio: dio,
       ).getContractById('HDTEST');
-      expect(calls, [
-        'GET /api/hop-dong/HDTEST',
-        'GET /api/hop-dong/HDTEST/huy-truoc-ban-giao',
-      ]);
-      expect(
-        tracking(result).viewData.timelineSteps.last.timestamp,
-        contains('09:30'),
-      );
+      expect(calls, ['GET /api/hop-dong/HDTEST']);
+      expect(tracking(result).viewData.timelineSteps.last.timestamp, isNull);
       expect(data['yeuCauHuy'].first['xuLyLucUtc'], isNull);
       expect(result['thanhToan'], data['thanhToan']);
     },
@@ -550,6 +545,7 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           home: ContractPage(
+            imageRepository: NoModelImages(),
             contractId: 'HDTEST',
             action: 'renewal',
             repository: ReadOnlyRepository(json),
@@ -564,7 +560,8 @@ void main() {
       );
       expect(find.text('Xem và ký phụ lục'), findsNothing);
       expect(find.text('Yêu cầu gia hạn thuê'), findsNothing);
-      expect(find.byType(ContractHandoverCard), findsOneWidget);
+      expect(find.byType(ContractRentalDevicesSection), findsOneWidget);
+      expect(find.text('Chưa gán thiết bị'), findsWidgets);
       expect(find.byType(ContractPaymentCard), findsOneWidget);
       expect(find.textContaining('Đã thanh toán cọc'), findsNothing);
       expect(find.textContaining('Đã hoàn cọc'), findsNothing);

@@ -1,3 +1,4 @@
+import 'helpers/catalog_image_stub.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -81,7 +82,11 @@ Widget _app(_Repository repository, {double scale = 1, double bottom = 0}) =>
             ),
             child: child!,
           ),
-      home: ContractPage(contractId: 'HD-LAYOUT-TEST', repository: repository),
+      home: ContractPage(
+        imageRepository: NoModelImages(),
+        contractId: 'HD-LAYOUT-TEST',
+        repository: repository,
+      ),
     );
 
 void main() {
@@ -104,6 +109,7 @@ void main() {
             path: '/contract/:id',
             builder:
                 (context, state) => ContractPage(
+                  imageRepository: NoModelImages(),
                   contractId: state.pathParameters['id']!,
                   repository: repository,
                 ),
@@ -240,6 +246,7 @@ void main() {
             path: '/contract/:id',
             builder:
                 (context, state) => ContractPage(
+                  imageRepository: NoModelImages(),
                   contractId: state.pathParameters['id']!,
                   repository: repository,
                   documentRepository: documents,

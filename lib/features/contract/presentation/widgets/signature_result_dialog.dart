@@ -125,7 +125,10 @@ class SignatureResultDialog extends StatelessWidget {
       }
     }
 
-    final text = isSuccess ? 'Thuật toán: RSA • SHA-256' : displayError;
+    final text =
+        isSuccess
+            ? 'Hợp đồng đã được xác nhận và lưu trữ an toàn.'
+            : displayError;
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),

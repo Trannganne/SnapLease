@@ -1,3 +1,4 @@
+import 'helpers/catalog_image_stub.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'package:dio/dio.dart';
@@ -344,14 +345,24 @@ void main() {
     testWidgets(
       '$status primary action follows Backend and the existing destination',
       (tester) async {
-        final repository = _Repository(_data(status));
+        final response = _data(status);
+        if (status == 'DANG_THUE') {
+          // A live, backend-permitted fixture: the device clock must not turn
+          // this navigation test into an expired/ineligible-contract test.
+          response['thoiGianServer'] = '2026-10-10T01:00:00Z';
+          response['coTheYeuCauGiaHan'] = true;
+        }
+        final repository = _Repository(response);
         ContractModel? routed;
         String? destination;
         Widget destinationBuilder(BuildContext context, GoRouterState state) {
           routed = state.extra! as ContractModel;
           destination = state.uri.path;
           if (destination == '/contract/renewal') {
-            return ContractRenewalPage(contract: routed!);
+            return ContractRenewalPage(
+              contract: routed!,
+              repository: repository,
+            );
           }
           return const Scaffold(body: Text('Existing destination'));
         }
@@ -366,6 +377,7 @@ void main() {
               path: '/contract/:id',
               builder:
                   (context, state) => ContractPage(
+                    imageRepository: NoModelImages(),
                     contractId: 'HDTEST',
                     repository: repository,
                   ),
@@ -461,6 +473,7 @@ void main() {
                   child: child!,
                 ),
             home: ContractPage(
+              imageRepository: NoModelImages(),
               contractId: 'HDTEST',
               repository: _Repository(json),
             ),
@@ -531,7 +544,11 @@ void main() {
     final json = _data('CHO_HOAN_TRA')..['maBamTepPdf'] = null;
     await tester.pumpWidget(
       MaterialApp(
-        home: ContractPage(contractId: 'HDTEST', repository: _Repository(json)),
+        home: ContractPage(
+          imageRepository: NoModelImages(),
+          contractId: 'HDTEST',
+          repository: _Repository(json),
+        ),
       ),
     );
     await tester.pumpAndSettle();

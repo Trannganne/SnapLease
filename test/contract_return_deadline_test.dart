@@ -1,3 +1,4 @@
+import 'helpers/catalog_image_stub.dart';
 import 'dart:async';
 
 import 'package:dio/dio.dart';
@@ -542,6 +543,7 @@ void main() {
         MaterialApp(
           theme: AppTheme.lightTheme,
           home: ContractPage(
+            imageRepository: NoModelImages(),
             contractId: 'HDTEST',
             repository: _Repository(row),
           ),
@@ -580,6 +582,7 @@ void main() {
         MaterialApp(
           theme: AppTheme.lightTheme,
           home: ContractPage(
+            imageRepository: NoModelImages(),
             contractId: 'HDTEST',
             repository: _Repository(row),
           ),

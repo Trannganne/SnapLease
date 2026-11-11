@@ -1,3 +1,4 @@
+import 'package:rentcam/core/network/customer_error_message.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../data/contract_list_repository.dart';
 import 'contract_list_event.dart';
@@ -8,12 +9,13 @@ import '../../../../notification/data/push_service.dart';
 
 class ContractListBloc extends Bloc<ContractListEvent, ContractListState> {
   final ContractListRepository repository;
+  final bool journal;
   int _request = 0;
   StreamSubscription<void>? _push;
   StreamSubscription<void>? _session;
   StreamSubscription<void>? _sessionStarting;
 
-  ContractListBloc({required this.repository})
+  ContractListBloc({required this.repository, this.journal = false})
     : super(const ContractListState()) {
     on<LoadContracts>(_onLoadContracts);
     on<ChangeContractStatusFilter>(_onChangeFilter);
@@ -42,12 +44,14 @@ class ContractListBloc extends Bloc<ContractListEvent, ContractListState> {
     final request = ++_request;
     emit(state.copyWith(status: ContractListStatus.loading));
     try {
-      final contracts = await repository.getContracts();
+      final snapshot = journal ? await repository.getJournal() : null;
+      final contracts = snapshot?.contracts ?? await repository.getContracts();
       if (request != _request || emit.isDone) return;
       emit(
         state.copyWith(
           status: ContractListStatus.loaded,
           allContracts: contracts,
+          journal: snapshot,
         ),
       );
     } catch (e) {
@@ -55,7 +59,7 @@ class ContractListBloc extends Bloc<ContractListEvent, ContractListState> {
       emit(
         state.copyWith(
           status: ContractListStatus.error,
-          errorMessage: e.toString(),
+          errorMessage: customerErrorMessage(e),
         ),
       );
     }

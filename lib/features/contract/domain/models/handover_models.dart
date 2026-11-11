@@ -1,3 +1,5 @@
+import 'contract_promotion.dart';
+
 class BookedContractDevice {
   final String modelId;
   final String name;
@@ -6,6 +8,14 @@ class BookedContractDevice {
   final num? rentalTotal;
   final DateTime? start;
   final DateTime? end;
+  final String? imageUrl;
+  // Catalog price is distinct from the saved transaction's pre-promotion price.
+  final num? catalogPrice;
+  final num? priceBeforePromotion;
+  final num? priceAfterPromotion;
+  final num? promotionPercent;
+  // Backend amount for the entire booked line, including quantity/rental days.
+  final num? promotionDiscount;
 
   const BookedContractDevice({
     required this.modelId,
@@ -15,19 +25,43 @@ class BookedContractDevice {
     this.rentalTotal,
     this.start,
     this.end,
+    this.imageUrl,
+    this.catalogPrice,
+    this.priceBeforePromotion,
+    this.priceAfterPromotion,
+    this.promotionPercent,
+    this.promotionDiscount,
   });
 
-  factory BookedContractDevice.fromJson(Map<String, dynamic> json) =>
-      BookedContractDevice(
-        modelId: json['maDongMay'] as String? ?? '',
-        name:
-            json['tenDongMay'] as String? ?? json['maDongMay'] as String? ?? '',
-        quantity: (json['soLuong'] as num?)?.toInt() ?? 0,
-        pricePerDay: json['donGiaTieuChuan'] as num?,
-        rentalTotal: json['thanhTien'] as num?,
-        start: apiDate(json['ngayBatDau']),
-        end: apiDate(json['ngayKetThuc']),
-      );
+  factory BookedContractDevice.fromJson(
+    Map<String, dynamic> json,
+  ) => BookedContractDevice(
+    modelId: json['maDongMay'] as String? ?? '',
+    name: json['tenDongMay'] as String? ?? json['maDongMay'] as String? ?? '',
+    quantity: (json['soLuong'] as num?)?.toInt() ?? 0,
+    pricePerDay: json['donGiaTieuChuan'] as num?,
+    rentalTotal: json['thanhTien'] as num?,
+    catalogPrice: optionalPromotionNumber(json['giaGoc']),
+    priceBeforePromotion: optionalPromotionNumber(json['donGiaTruocKhuyenMai']),
+    priceAfterPromotion: optionalPromotionNumber(json['donGiaSauKhuyenMai']),
+    promotionPercent: optionalPromotionNumber(
+      json['phanTramKhuyenMaiDaApDung'],
+    ),
+    promotionDiscount: optionalPromotionNumber(json['soTienKhuyenMaiDaApDung']),
+    start: apiDate(json['ngayBatDau']),
+    end: apiDate(json['ngayKetThuc']),
+    imageUrl:
+        json['anhDaiDien'] is String
+            ? (json['anhDaiDien'] as String).trim()
+            : null,
+  );
+
+  bool get hasPromotion => hasAppliedPromotion(
+    before: priceBeforePromotion,
+    after: priceAfterPromotion,
+    percent: promotionPercent,
+    discount: promotionDiscount,
+  );
 }
 
 class HandoverImage {

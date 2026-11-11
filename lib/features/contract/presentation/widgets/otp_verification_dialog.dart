@@ -77,7 +77,8 @@ class _OtpVerificationDialogState extends State<OtpVerificationDialog> {
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(16),
               ),
-              child: Padding(
+              // Dialog already constrains this viewport above the keyboard.
+              child: SingleChildScrollView(
                 padding: const EdgeInsets.all(24.0),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,

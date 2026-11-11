@@ -13,6 +13,7 @@ import 'package:rentcam/features/contract/data/repositories/contract_repository.
 import 'package:rentcam/features/contract/domain/models/extension_models.dart';
 import 'package:rentcam/features/contract/presentation/renewal/contract_renewal_cubit.dart';
 import 'contract_handover_test.dart' show fixture;
+import 'helpers/branch_working_hours_fixture.dart';
 
 class RenewalRepository extends ContractRepository {
   Map<String, dynamic> json = {
@@ -347,8 +348,20 @@ void main() {
       final end = DateTime(now.year, now.month + 1, 7);
       final dio = ApiClient.instance;
       var requests = 0;
+      var workingHoursRequests = 0;
       final interceptor = InterceptorsWrapper(
         onRequest: (options, handler) {
+          if (options.path.endsWith('/lich-lam-viec')) {
+            workingHoursRequests++;
+            handler.resolve(
+              Response(
+                requestOptions: options,
+                statusCode: 200,
+                data: workingHoursFixture('CNTEST'),
+              ),
+            );
+            return;
+          }
           requests++;
           expect(options.path, '/api/lich-trong/thang');
           handler.resolve(
@@ -394,6 +407,7 @@ void main() {
         );
         expect(calendar.rangeSelectionMode, RangeSelectionMode.toggledOn);
         expect(requests, 1);
+        expect(workingHoursRequests, 1);
         expect(
           calendar.calendarBuilders.markerBuilder!(
             tester.element(find.byWidgetPredicate((w) => w is TableCalendar)),

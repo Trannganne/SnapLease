@@ -1,3 +1,4 @@
+import 'helpers/catalog_image_stub.dart';
 import 'dart:async';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
@@ -259,8 +260,13 @@ void main() {
     'renting with missing delivery fields reports missing information honestly',
     (tester) async {
       final json = fixture(status: 'DANG_THUE');
-      json['chiTiet'] = (json['chiTiet'] as List).map((row) =>
-        Map<String, dynamic>.from(row as Map)..['anhBienBan'] = []).toList();
+      json['chiTiet'] =
+          (json['chiTiet'] as List)
+              .map(
+                (row) =>
+                    Map<String, dynamic>.from(row as Map)..['anhBienBan'] = [],
+              )
+              .toList();
       final model = ContractDetailData.fromJson(json, 'HDTEST').contract;
       await tester.pumpWidget(
         MaterialApp(
@@ -308,7 +314,9 @@ void main() {
   ) async {
     final bytes = await tester.runAsync(() async {
       final recorder = ui.PictureRecorder();
-      Canvas(recorder).drawRect(const Rect.fromLTWH(0, 0, 8, 8), Paint()..color = Colors.blue);
+      Canvas(
+        recorder,
+      ).drawRect(const Rect.fromLTWH(0, 0, 8, 8), Paint()..color = Colors.blue);
       final picture = recorder.endRecording();
       final image = await picture.toImage(8, 8);
       final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
@@ -387,7 +395,11 @@ void main() {
       final repository = QueuedRepository();
       await tester.pumpWidget(
         MaterialApp(
-          home: ContractPage(contractId: 'HDTEST', repository: repository),
+          home: ContractPage(
+            imageRepository: NoModelImages(),
+            contractId: 'HDTEST',
+            repository: repository,
+          ),
         ),
       );
       repository.requests[0].complete(fixture());
@@ -416,7 +428,10 @@ void main() {
   );
   test('overlapping normal reload triggers share one GET', () async {
     final repository = QueuedRepository();
-    final cubit = ContractDetailCubit(contractId: 'HDTEST', repository: repository);
+    final cubit = ContractDetailCubit(
+      contractId: 'HDTEST',
+      repository: repository,
+    );
     final first = cubit.load();
     final second = cubit.load();
     expect(repository.requests.length, 1);
@@ -425,21 +440,37 @@ void main() {
     expect(cubit.state.data!.contract.contractId, 'HDTEST');
     await cubit.close();
   });
-  test('relative evidence URLs use the configured API client without token query parameters', () async {
-    RequestOptions? captured;
-    final dio = Dio(BaseOptions(headers: {'Authorization': 'fixture-only'}));
-    dio.interceptors.add(InterceptorsWrapper(onRequest: (options, handler) {
-      captured = options;
-      handler.resolve(Response<List<int>>(requestOptions: options, data: [1, 2], statusCode: 200));
-    }));
-    final repository = ContractRepository(dio: dio);
-    expect(await repository.getHandoverImage('/api/photos/one.jpg'), [1, 2]);
-    expect(captured!.uri.origin, Uri.parse(ApiConfig.baseUrl).origin);
-    expect(captured!.uri.path, '/api/photos/one.jpg');
-    expect(captured!.uri.query, isEmpty);
-    expect(captured!.headers.containsKey('Authorization'), isTrue);
-    expect(captured!.followRedirects, isFalse);
-    expect(() => repository.getHandoverImage('javascript:alert(1)'), throwsFormatException);
-    dio.close();
-  });
+  test(
+    'relative evidence URLs use the configured API client without token query parameters',
+    () async {
+      RequestOptions? captured;
+      final dio = Dio(BaseOptions(headers: {'Authorization': 'fixture-only'}));
+      dio.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (options, handler) {
+            captured = options;
+            handler.resolve(
+              Response<List<int>>(
+                requestOptions: options,
+                data: [1, 2],
+                statusCode: 200,
+              ),
+            );
+          },
+        ),
+      );
+      final repository = ContractRepository(dio: dio);
+      expect(await repository.getHandoverImage('/api/photos/one.jpg'), [1, 2]);
+      expect(captured!.uri.origin, Uri.parse(ApiConfig.baseUrl).origin);
+      expect(captured!.uri.path, '/api/photos/one.jpg');
+      expect(captured!.uri.query, isEmpty);
+      expect(captured!.headers.containsKey('Authorization'), isTrue);
+      expect(captured!.followRedirects, isFalse);
+      expect(
+        () => repository.getHandoverImage('javascript:alert(1)'),
+        throwsFormatException,
+      );
+      dio.close();
+    },
+  );
 }

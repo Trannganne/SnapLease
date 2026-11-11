@@ -12,6 +12,13 @@ class ContractCancellationSummary {
     this.processingReason,
   });
 
+  factory ContractCancellationSummary.fromReconciliation(
+    CancellationReconciliation value,
+  ) => ContractCancellationSummary(
+    effectiveAtUtc: _utcDate(value.data['huyLucUtc']),
+    processingReason: _text(value.data['lyDoHuy']),
+  );
+
   static ContractCancellationSummary? fromApprovedRequests(
     List<Map<String, dynamic>> rows,
   ) {
@@ -51,4 +58,33 @@ class ContractCancellationSummary {
       date.microsecond,
     );
   }
+}
+
+/// Read-only financial statement from DoiSoatHuyHopDong, separate from return settlement.
+class CancellationReconciliation {
+  final Map<String, dynamic> data;
+  CancellationReconciliation.fromJson(Map<String, dynamic> json, String id)
+    : data = Map.unmodifiable(json) {
+    if (json['maHopDong'] != id) {
+      throw const FormatException('Đối soát hủy không thuộc hợp đồng này.');
+    }
+  }
+
+  num? amount(String key) {
+    final value = data[key];
+    return value is num && value.isFinite && value >= 0 ? value : null;
+  }
+
+  num? get deductionRate {
+    final value = amount('tyLeKhauTruHuy');
+    return value != null && value <= 1 ? value : null;
+  }
+}
+
+class CancellationFailure implements Exception {
+  final String message;
+  final bool uncertain;
+  const CancellationFailure(this.message, {this.uncertain = false});
+  @override
+  String toString() => message;
 }

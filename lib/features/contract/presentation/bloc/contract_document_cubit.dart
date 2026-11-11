@@ -1,3 +1,4 @@
+import 'package:rentcam/core/network/customer_error_message.dart';
 import 'dart:typed_data';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../data/repositories/contract_document_repository.dart';
@@ -34,11 +35,7 @@ class ContractDocumentCubit extends Cubit<ContractDocumentState> {
         if (!identical(_inFlight, future)) return;
         _inFlight = null;
         if (!isClosed) {
-          emit(
-            ContractDocumentState(
-              error: error.toString().replaceFirst('Exception: ', ''),
-            ),
-          );
+          emit(ContractDocumentState(error: customerErrorMessage(error)));
         }
       },
     );

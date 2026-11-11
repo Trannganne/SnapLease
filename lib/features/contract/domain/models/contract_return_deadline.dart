@@ -11,6 +11,7 @@ class ContractReturnDeadline {
   final bool anyDeviceReturned;
   final bool canExtend;
   final bool pendingExtension;
+  final String? extensionBlockedReason;
 
   const ContractReturnDeadline({
     required this.contractId,
@@ -22,6 +23,7 @@ class ContractReturnDeadline {
     this.anyDeviceReturned = false,
     this.canExtend = false,
     this.pendingExtension = false,
+    this.extensionBlockedReason,
   });
 
   // Schema33 rental datetime2 values without an offset are Vietnam wall time.
@@ -63,11 +65,33 @@ class ContractReturnDeadline {
   }
 
   bool canRequestExtensionAt(DateTime deviceNow) =>
-      needsReturn &&
-      canExtend &&
-      !anyDeviceReturned &&
-      !pendingExtension &&
-      dueUtc.difference(nowUtc(deviceNow)) >= const Duration(hours: 24);
+      extensionUnavailableReasonAt(deviceNow) == null;
+
+  String? extensionUnavailableReasonAt(DateTime deviceNow) {
+    // Return reminders need local handover evidence. Renewal entry follows the
+    // backend permission; preview still checks actual handover and availability.
+    if (status != 'DANG_THUE') {
+      return 'Chỉ hợp đồng đang thuê mới được yêu cầu gia hạn.';
+    }
+    if (anyDeviceReturned) {
+      return 'Hợp đồng đã nhận trả thiết bị không thể yêu cầu gia hạn.';
+    }
+    if (pendingExtension) {
+      return 'Đã có yêu cầu gia hạn đang chờ xử lý hoặc ký phụ lục. Vui lòng xem yêu cầu hiện có.';
+    }
+    final remaining = dueUtc.difference(nowUtc(deviceNow));
+    if (remaining.isNegative) {
+      return 'Hợp đồng đã quá hạn trả, không thể yêu cầu gia hạn.';
+    }
+    if (remaining < const Duration(hours: 24)) {
+      return 'Cần yêu cầu gia hạn trước hạn trả có hiệu lực ít nhất 24 giờ.';
+    }
+    if (!canExtend) {
+      return extensionBlockedReason ??
+          'Hợp đồng hiện chưa đủ điều kiện gia hạn theo xác nhận của cửa hàng. Vui lòng tải lại hoặc liên hệ cửa hàng.';
+    }
+    return null;
+  }
 
   Duration? nextChangeAfter(DateTime deviceNow) {
     if (!needsReturn) return null;

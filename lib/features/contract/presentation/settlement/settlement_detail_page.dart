@@ -285,7 +285,7 @@ class _SettlementDetailPageState extends State<SettlementDetailPage>
           AppText(
             receipt?['thucNhanLuc'] == null
                 ? 'Chưa xác nhận nhận đủ thiết bị'
-                : 'Backend đã xác nhận nhận đủ thiết bị',
+                : 'Cửa hàng đã xác nhận nhận đủ thiết bị',
             fontWeight: FontWeight.w600,
           ),
           if (_date(receipt?['thucNhanLuc']) case final String time)

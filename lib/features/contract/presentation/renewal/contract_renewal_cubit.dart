@@ -1,3 +1,4 @@
+import 'package:rentcam/core/network/customer_error_message.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'dart:async';
 import '../../../../core/storage/token_storage.dart';
@@ -210,7 +211,8 @@ class ContractRenewalCubit extends Cubit<ContractRenewalState> {
         emit(
           ContractRenewalState(
             uncertain: locked,
-            message: '${message == null ? '' : '$message\n'}$error',
+            message:
+                '${message == null ? '' : '$message\n'}${customerErrorMessage(error)}',
           ),
         );
       }
@@ -285,7 +287,7 @@ class ContractRenewalCubit extends Cubit<ContractRenewalState> {
             contract: contract,
             currentReturn: current,
             selected: date,
-            message: error.toString(),
+            message: customerErrorMessage(error),
           ),
         );
       }
@@ -322,7 +324,7 @@ class ContractRenewalCubit extends Cubit<ContractRenewalState> {
       message = 'Đã gửi yêu cầu gia hạn. Đang chờ cửa hàng xác nhận.';
     } catch (error) {
       uncertain = posted && (error is! ExtensionFailure || error.uncertain);
-      message = error.toString();
+      message = customerErrorMessage(error);
       if (!uncertain) {
         try {
           await store.clear(id);

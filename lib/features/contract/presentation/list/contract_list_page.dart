@@ -10,6 +10,7 @@ import '../../../../core/widgets/app_text.dart';
 import '../../../../core/widgets/app_image.dart';
 
 import '../../../../core/widgets/user_avatar.dart';
+import '../../../account/presentation/bloc/account_cubit.dart';
 import '../../data/contract_list_repository.dart';
 import '../../domain/models/contract_summary_model.dart';
 import 'bloc/contract_list_bloc.dart';
@@ -19,24 +20,31 @@ import '../../../../core/widgets/snap_loading_view.dart';
 import '../../../../core/widgets/retro_camera_loader.dart';
 import '../../../../core/navigation/app_route_observer.dart';
 import '../widgets/contract_return_warning.dart';
+import '../../../../app/router/app_router.dart';
+import '../../../../core/formatters/rental_time_formatter.dart';
+import '../tracking/widgets/contract_status_badge.dart';
+import '../tracking/models/contract_tracking_status.dart';
 
 class ContractListPage extends StatelessWidget {
-  const ContractListPage({super.key});
+  final bool journal;
+  const ContractListPage({super.key, this.journal = false});
 
   @override
   Widget build(BuildContext context) {
     return BlocProvider(
       create:
-          (context) =>
-              ContractListBloc(repository: ContractListRepository())
-                ..add(LoadContracts()),
-      child: const ContractListView(),
+          (context) => ContractListBloc(
+            repository: ContractListRepository(),
+            journal: journal,
+          )..add(LoadContracts()),
+      child: ContractListView(journal: journal),
     );
   }
 }
 
 class ContractListView extends StatefulWidget {
-  const ContractListView({super.key});
+  final bool journal;
+  const ContractListView({super.key, this.journal = false});
 
   @override
   State<ContractListView> createState() => _ContractListViewState();
@@ -55,6 +63,10 @@ class _ContractListViewState extends State<ContractListView>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final bloc = context.read<ContractListBloc>();
+    if (bloc.state.selectedFilter == ContractStatus.pending) {
+      bloc.add(const ChangeContractStatusFilter(ContractStatus.all));
+    }
     final route = ModalRoute.of(context);
     if (_route != route) {
       appRouteObserver.unsubscribe(this);
@@ -70,6 +82,17 @@ class _ContractListViewState extends State<ContractListView>
 
   void _refresh() {
     if (mounted) context.read<ContractListBloc>().add(LoadContracts());
+  }
+
+  Future<void> _pullToRefresh() async {
+    final bloc = context.read<ContractListBloc>();
+    final completed = bloc.stream.firstWhere(
+      (state) =>
+          state.status == ContractListStatus.loaded ||
+          state.status == ContractListStatus.error,
+    );
+    bloc.add(LoadContracts());
+    await completed;
   }
 
   @override
@@ -94,6 +117,8 @@ class _ContractListViewState extends State<ContractListView>
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Theme.of(context).colorScheme.surface,
+      appBar:
+          widget.journal ? AppBar(title: const Text('Nhật ký đặt thuê')) : null,
       body: SafeArea(
         child: BlocBuilder<ContractListBloc, ContractListState>(
           builder: (context, state) {
@@ -102,9 +127,84 @@ class _ContractListViewState extends State<ContractListView>
                     state.status == ContractListStatus.loading) &&
                 state.allContracts.isEmpty;
 
-            if (state.status == ContractListStatus.error) {
+            if (!widget.journal && state.status == ContractListStatus.error) {
               return Center(
-                child: Text(state.errorMessage ?? 'Đã có lỗi xảy ra'),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(state.errorMessage ?? 'Đã có lỗi xảy ra'),
+                    TextButton(
+                      onPressed: _refresh,
+                      child: const Text('Thử lại'),
+                    ),
+                  ],
+                ),
+              );
+            }
+
+            if (widget.journal) {
+              return RefreshIndicator(
+                onRefresh: _pullToRefresh,
+                child: CustomScrollView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  slivers: [
+                    if (state.journal != null)
+                      SliverToBoxAdapter(
+                        child: _buildOverview(context, state.journal!),
+                      ),
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          vertical: AppSizes.spacingS,
+                        ),
+                        child: _buildStatusChips(context, state.selectedFilter),
+                      ),
+                    ),
+                    if (state.status == ContractListStatus.loading &&
+                        !initialLoading)
+                      const SliverToBoxAdapter(
+                        child: SnapLoadingProgress(
+                          label: 'Đang làm mới nhật ký đặt thuê',
+                        ),
+                      ),
+                    if (state.status == ContractListStatus.error)
+                      SliverToBoxAdapter(
+                        child: _buildError(context, state.errorMessage),
+                      ),
+                    if (initialLoading &&
+                        state.status != ContractListStatus.error)
+                      const SliverFillRemaining(
+                        hasScrollBody: false,
+                        child: SnapLoadingView(
+                          message: 'Đang tải nhật ký đặt thuê',
+                          size: RetroCameraLoader.large,
+                        ),
+                      )
+                    else if (state.filteredContracts.isEmpty &&
+                        state.status != ContractListStatus.error)
+                      SliverFillRemaining(
+                        hasScrollBody: false,
+                        child: _buildEmpty(context, state),
+                      )
+                    else
+                      SliverPadding(
+                        padding: const EdgeInsets.all(AppSizes.pageMargin),
+                        sliver: SliverList.builder(
+                          itemCount: state.filteredContracts.length,
+                          itemBuilder:
+                              (context, index) => Padding(
+                                padding: const EdgeInsets.only(
+                                  bottom: AppSizes.spacingM,
+                                ),
+                                child: _buildContractCard(
+                                  context,
+                                  state.filteredContracts[index],
+                                ),
+                              ),
+                        ),
+                      ),
+                  ],
+                ),
               );
             }
 
@@ -126,28 +226,222 @@ class _ContractListViewState extends State<ContractListView>
                             size: RetroCameraLoader.large,
                           )
                           : RefreshIndicator(
-                            onRefresh: () async {
-                              context.read<ContractListBloc>().add(
-                                LoadContracts(),
-                              );
-                            },
-                            child: ListView(
-                              physics: const AlwaysScrollableScrollPhysics(),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: AppSizes.pageMargin,
-                                vertical: 16,
-                              ),
-                              children: _buildContractListSections(
-                                context,
-                                state,
-                              ),
-                            ),
+                            onRefresh: _pullToRefresh,
+                            child:
+                                state.status == ContractListStatus.loaded &&
+                                        state.filteredContracts.isEmpty
+                                    ? CustomScrollView(
+                                      physics:
+                                          const AlwaysScrollableScrollPhysics(),
+                                      slivers: [
+                                        SliverFillRemaining(
+                                          hasScrollBody: false,
+                                          child: _buildEmpty(context, state),
+                                        ),
+                                      ],
+                                    )
+                                    : ListView(
+                                      physics:
+                                          const AlwaysScrollableScrollPhysics(),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: AppSizes.pageMargin,
+                                        vertical: 16,
+                                      ),
+                                      children: _buildContractListSections(
+                                        context,
+                                        state,
+                                      ),
+                                    ),
                           ),
                 ),
               ],
             );
           },
         ),
+      ),
+    );
+  }
+
+  Widget _buildOverview(BuildContext context, RentalJournal journal) {
+    final colors = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.all(AppSizes.pageMargin),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const AppText(
+            'Tổng quan đặt thuê',
+            fontSize: 20,
+            fontWeight: FontWeight.bold,
+          ),
+          const SizedBox(height: AppSizes.spacingM),
+          Row(
+            children: [
+              Expanded(
+                child: _buildMetric(
+                  context,
+                  Icons.receipt_long_outlined,
+                  'Tổng đơn đã đặt',
+                  journal.bookedCount?.toString() ?? 'Chưa xác định',
+                ),
+              ),
+              const SizedBox(width: AppSizes.spacingS),
+              Expanded(
+                child: _buildMetric(
+                  context,
+                  Icons.cancel_outlined,
+                  'Đơn đã hủy',
+                  journal.cancelledCount?.toString() ?? 'Chưa xác định',
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSizes.spacingS),
+          Container(
+            padding: const EdgeInsets.all(AppSizes.spacingM),
+            decoration: BoxDecoration(
+              color: colors.primary.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                AppText(
+                  'Tổng tiền đã thanh toán',
+                  color: colors.onSurfaceVariant,
+                ),
+                const SizedBox(height: AppSizes.spacingS),
+                AppText(
+                  const AppMoneyFormatter().format(journal.totalPaid),
+                  fontSize: 24,
+                  fontWeight: FontWeight.bold,
+                  color: colors.primary,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMetric(
+    BuildContext context,
+    IconData icon,
+    String label,
+    String value,
+  ) {
+    final colors = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.all(AppSizes.spacingM),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: colors.outlineVariant.withValues(alpha: 0.5)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 22, color: colors.primary),
+          const SizedBox(height: AppSizes.spacingS),
+          AppText(value, fontSize: 24, fontWeight: FontWeight.bold),
+          const SizedBox(height: 4),
+          AppText(label, fontSize: 13, color: colors.onSurfaceVariant),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildError(BuildContext context, String? message) => Padding(
+    padding: const EdgeInsets.all(AppSizes.pageMargin),
+    child: Column(
+      children: [
+        Icon(
+          Icons.cloud_off_outlined,
+          color: Theme.of(context).colorScheme.error,
+        ),
+        const SizedBox(height: AppSizes.spacingS),
+        AppText(
+          message ?? 'Không thể tải nhật ký đặt thuê.',
+          textAlign: TextAlign.center,
+        ),
+        TextButton.icon(
+          onPressed: _refresh,
+          icon: const Icon(Icons.refresh),
+          label: const Text('Thử lại'),
+        ),
+      ],
+    ),
+  );
+
+  Widget _buildEmpty(BuildContext context, ContractListState state) {
+    final (title, description, icon) = switch (state.selectedFilter) {
+      ContractStatus.all => (
+        'Chưa có hợp đồng',
+        'Bạn chưa có hợp đồng thuê nào.',
+        Icons.description_outlined,
+      ),
+      ContractStatus.active => (
+        'Chưa có hợp đồng đang thuê',
+        'Các thiết bị bạn đang thuê sẽ xuất hiện tại đây.',
+        Icons.camera_alt_outlined,
+      ),
+      ContractStatus.completed => (
+        'Chưa có hợp đồng hoàn thành',
+        'Các hợp đồng đã hoàn thành sẽ xuất hiện tại đây.',
+        Icons.task_alt_outlined,
+      ),
+      ContractStatus.cancelled => (
+        'Chưa có hợp đồng đã hủy',
+        'Các hợp đồng đã hủy sẽ xuất hiện tại đây.',
+        Icons.event_busy_outlined,
+      ),
+      ContractStatus.pending => (
+        'Chưa có hợp đồng chờ xử lý',
+        'Các hợp đồng cần hoàn tất sẽ xuất hiện tại đây.',
+        Icons.draw_outlined,
+      ),
+    };
+    return Padding(
+      padding: const EdgeInsets.all(AppSizes.spacingL),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(
+            widget.journal ? Icons.event_note_outlined : icon,
+            size: 56,
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
+          const SizedBox(height: AppSizes.spacingM),
+          AppText(
+            !widget.journal
+                ? title
+                : state.allContracts.isEmpty
+                ? 'Bạn chưa có lượt đặt thuê nào.'
+                : 'Chưa có hợp đồng trong nhóm này.',
+            fontSize: 18,
+            fontWeight: FontWeight.w600,
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: AppSizes.spacingS),
+          AppText(
+            widget.journal
+                ? 'Khám phá thiết bị để chuẩn bị cho khoảnh khắc tiếp theo.'
+                : description,
+            textAlign: TextAlign.center,
+            color:
+                widget.journal
+                    ? null
+                    : Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
+          if (widget.journal) ...[
+            const SizedBox(height: AppSizes.spacingM),
+            OutlinedButton.icon(
+              onPressed: () => context.go('${AppRouter.home}?tab=explore'),
+              icon: const Icon(Icons.explore_outlined),
+              label: const Text('Khám phá thiết bị'),
+            ),
+          ],
+        ],
       ),
     );
   }
@@ -248,29 +542,36 @@ class _ContractListViewState extends State<ContractListView>
                   ),
                 ],
               ),
-              const UserAvatar(displayName: 'U', radius: 16),
+              UserAvatar(
+                displayName: context.select<AccountCubit?, String>(
+                  (account) => account?.state.avatarLetter ?? '?',
+                ),
+                radius: 16,
+              ),
             ],
           ),
           const SizedBox(height: 24),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  AppText(
-                    'Hợp đồng',
-                    fontSize: 24,
-                    fontWeight: FontWeight.bold,
-                    color: Theme.of(context).colorScheme.onSurface,
-                  ),
-                  const SizedBox(height: 4),
-                  AppText(
-                    'Theo dõi các hợp đồng thuê của bạn',
-                    fontSize: 14,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-                ],
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    AppText(
+                      'Hợp đồng',
+                      fontSize: 24,
+                      fontWeight: FontWeight.bold,
+                      color: Theme.of(context).colorScheme.onSurface,
+                    ),
+                    const SizedBox(height: 4),
+                    AppText(
+                      'Theo dõi các hợp đồng thuê của bạn',
+                      fontSize: 14,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ],
+                ),
               ),
               Row(
                 children: [
@@ -304,8 +605,7 @@ class _ContractListViewState extends State<ContractListView>
     final Map<ContractStatus, String> statuses = {
       ContractStatus.all: 'Tất cả',
       ContractStatus.active: 'Đang thuê',
-      ContractStatus.pending: 'Chờ bàn giao',
-      ContractStatus.completed: 'Hoàn tất',
+      ContractStatus.completed: 'Hoàn thành',
       ContractStatus.cancelled: 'Đã hủy',
     };
 
@@ -361,6 +661,17 @@ class _ContractListViewState extends State<ContractListView>
   ) {
     const currencyFormatter = AppMoneyFormatter();
     final dateFormatter = DateFormat('dd/MM/yyyy');
+    String date(DateTime? value) =>
+        value == null ? 'Chưa xác định' : dateFormatter.format(value);
+    String bookedDate(DateTime? value) =>
+        value == null
+            ? 'Chưa xác định'
+            : DateFormat('dd/MM/yyyy • HH:mm').format(
+              RentalTimeFormatter.instant(
+                value.toIso8601String(),
+                vietnamLocal: true,
+              ).toUtc().add(const Duration(hours: 7)),
+            );
 
     Color badgeColor;
     String badgeText;
@@ -412,220 +723,314 @@ class _ContractListViewState extends State<ContractListView>
           ),
         ],
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Header: ID and Badge
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Expanded(
-                  child: GestureDetector(
-                    onTap: () {
-                      Clipboard.setData(ClipboardData(text: contract.id));
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('Đã sao chép mã hợp đồng'),
-                        ),
-                      );
-                    },
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.receipt_long,
-                          size: 16,
-                          color: Theme.of(context).colorScheme.onSurfaceVariant,
-                        ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: AppText(
-                            contract.id,
-                            fontWeight: FontWeight.bold,
-                            color: Theme.of(context).colorScheme.onSurface,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: () async {
+          await context.push('/contract/${Uri.encodeComponent(contract.id)}');
+          if (context.mounted) {
+            context.read<ContractListBloc>().add(LoadContracts());
+          }
+        },
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Header: ID and Badge
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Expanded(
+                    child: GestureDetector(
+                      onTap: () {
+                        Clipboard.setData(ClipboardData(text: contract.id));
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Đã sao chép mã hợp đồng'),
                           ),
-                        ),
-                        const SizedBox(width: 4),
-                        Icon(
-                          Icons.copy,
-                          size: 14,
-                          color: Theme.of(context).colorScheme.primary,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: badgeColor.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: AppText(
-                    badgeText,
-                    color: badgeColor,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const Divider(height: 1),
-          // Body: Image and details
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  width: 80,
-                  height: 80,
-                  decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.surfaceContainerHighest
-                        .withValues(alpha: 0.3),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  clipBehavior: Clip.antiAlias,
-                  child: Center(
-                    child: AppImage(
-                      imageUrl: contract.imagePath,
-                      width: 60,
-                      height: 60,
-                      fit: BoxFit.contain,
-                      iconSize: 32,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      AppText(
-                        contract.deviceName,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 16,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      const SizedBox(height: 4),
-                      AppText(
-                        contract.packageInfo,
-                        fontSize: 13,
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
+                        );
+                      },
+                      child: Row(
                         children: [
                           Icon(
-                            Icons.calendar_today,
-                            size: 14,
+                            Icons.receipt_long,
+                            size: 16,
                             color:
                                 Theme.of(context).colorScheme.onSurfaceVariant,
                           ),
-                          const SizedBox(width: 4),
-                          AppText(
-                            '${dateFormatter.format(contract.pickupDate)} - ${dateFormatter.format(contract.returnDate)}',
-                            fontSize: 13,
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      Row(
-                        children: [
-                          Icon(
-                            Icons.location_on_outlined,
-                            size: 14,
-                            color:
-                                Theme.of(context).colorScheme.onSurfaceVariant,
-                          ),
-                          const SizedBox(width: 4),
+                          const SizedBox(width: 6),
                           Expanded(
                             child: AppText(
-                              contract.branchName,
-                              fontSize: 13,
+                              contract.id,
+                              fontWeight: FontWeight.bold,
+                              color: Theme.of(context).colorScheme.onSurface,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
+                          const SizedBox(width: 4),
+                          Icon(
+                            Icons.copy,
+                            size: 14,
+                            color: Theme.of(context).colorScheme.primary,
+                          ),
                         ],
                       ),
-                    ],
+                    ),
                   ),
-                ),
-              ],
-            ),
-          ),
-          if (contract.returnDeadline != null)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: ContractReturnWarning(
-                deadline: contract.returnDeadline!,
-                branchName: contract.branchName,
+                  const SizedBox(width: 8),
+                  if (widget.journal)
+                    Flexible(
+                      child: ContractStatusBadge(
+                        status: switch (contract.originalStatus) {
+                          'CHO_KY' => ContractTrackingStatus.awaitingSignature,
+                          'DA_KY' => ContractTrackingStatus.signed,
+                          'CHO_BAN_GIAO' =>
+                            ContractTrackingStatus.awaitingHandover,
+                          'DANG_THUE' => ContractTrackingStatus.renting,
+                          'CHO_HOAN_TRA' =>
+                            ContractTrackingStatus.awaitingReturn,
+                          'HOAN_THANH' => ContractTrackingStatus.completed,
+                          'DA_HUY' => ContractTrackingStatus.cancelled,
+                          _ => ContractTrackingStatus.unknown,
+                        },
+                      ),
+                    )
+                  else
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: badgeColor.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: AppText(
+                        badgeText,
+                        color: badgeColor,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                ],
               ),
             ),
-          // Alert message (if any)
-          if (contract.statusAlertMessage != null)
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              color: badgeColor.withValues(alpha: 0.05),
+            const Divider(height: 1),
+            // Body: Image and details
+            Padding(
+              padding: const EdgeInsets.all(16),
               child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(Icons.info_outline, size: 16, color: badgeColor),
-                  const SizedBox(width: 8),
+                  Container(
+                    width: 80,
+                    height: 80,
+                    decoration: BoxDecoration(
+                      color: Theme.of(context)
+                          .colorScheme
+                          .surfaceContainerHighest
+                          .withValues(alpha: 0.3),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: Center(
+                      child: AppImage(
+                        imageUrl: contract.imagePath,
+                        width: 60,
+                        height: 60,
+                        fit: BoxFit.contain,
+                        iconSize: 32,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 16),
                   Expanded(
-                    child: AppText(
-                      contract.statusAlertMessage ??
-                          (contract.originalStatus == 'DA_KY'
-                              ? 'Hợp đồng đã ký. Xem chi tiết chuẩn bị thiết bị và thanh toán.'
-                              : 'Theo dõi tình trạng hợp đồng của bạn.'),
-                      color: badgeColor,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w500,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        AppText(
+                          contract.deviceName,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 16,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        const SizedBox(height: 4),
+                        AppText(
+                          widget.journal
+                              ? 'Số lượng: ${contract.deviceCount ?? 'Chưa xác định'} thiết bị'
+                              : contract.packageInfo,
+                          fontSize: 13,
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.calendar_today,
+                              size: 14,
+                              color:
+                                  Theme.of(
+                                    context,
+                                  ).colorScheme.onSurfaceVariant,
+                            ),
+                            const SizedBox(width: 4),
+                            Expanded(
+                              child: AppText(
+                                '${date(contract.pickupDate)} - ${date(contract.returnDate)}',
+                                fontSize: 13,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.location_on_outlined,
+                              size: 14,
+                              color:
+                                  Theme.of(
+                                    context,
+                                  ).colorScheme.onSurfaceVariant,
+                            ),
+                            const SizedBox(width: 4),
+                            Expanded(
+                              child: AppText(
+                                contract.branchName,
+                                fontSize: 13,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
                     ),
                   ),
                 ],
               ),
             ),
-          const Divider(height: 1),
-          // Footer: Total amount and actions
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+            if (widget.journal)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                child: AppText(
+                  'Ngày đặt thuê: ${bookedDate(contract.bookedAt)}',
+                  fontSize: 13,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+            if (contract.returnDeadline != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: ContractReturnWarning(
+                  deadline: contract.returnDeadline!,
+                  branchName: contract.branchName,
+                ),
+              ),
+            // Alert message (if any)
+            if (contract.statusAlertMessage != null)
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 10,
+                ),
+                color: badgeColor.withValues(alpha: 0.05),
+                child: Row(
                   children: [
-                    AppText(
-                      'Tổng chi phí thuê',
-                      fontSize: 12,
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
-                    AppText(
-                      currencyFormatter.format(contract.totalAmount),
-                      fontWeight: FontWeight.bold,
-                      fontSize: 16,
-                      color: Theme.of(context).colorScheme.primary,
+                    Icon(Icons.info_outline, size: 16, color: badgeColor),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: AppText(
+                        contract.statusAlertMessage ??
+                            (contract.originalStatus == 'DA_KY'
+                                ? 'Hợp đồng đã ký. Xem chi tiết chuẩn bị thiết bị và thanh toán.'
+                                : 'Theo dõi tình trạng hợp đồng của bạn.'),
+                        color: badgeColor,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                      ),
                     ),
                   ],
                 ),
-                Row(children: _buildActionButtons(context, contract)),
-              ],
+              ),
+            const Divider(height: 1),
+            // Footer: Total amount and actions
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        AppText(
+                          widget.journal
+                              ? 'Tổng giá trị hợp đồng'
+                              : 'Tổng chi phí thuê',
+                          fontSize: 12,
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
+                        AppText(
+                          currencyFormatter.format(contract.totalAmount),
+                          fontWeight: FontWeight.bold,
+                          fontSize: 16,
+                          color: Theme.of(context).colorScheme.primary,
+                        ),
+                        if (widget.journal) ...[
+                          const SizedBox(height: AppSizes.spacingS),
+                          AppText(
+                            'Đã thanh toán: ${currencyFormatter.format(contract.paidAmount)}',
+                            fontSize: 13,
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: AppSizes.spacingS),
+                  Flexible(
+                    child: Wrap(
+                      alignment: WrapAlignment.end,
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        if (widget.journal)
+                          TextButton(
+                            onPressed: () async {
+                              await context.push(
+                                '/contract/${Uri.encodeComponent(contract.id)}',
+                              );
+                              if (context.mounted) {
+                                context.read<ContractListBloc>().add(
+                                  LoadContracts(),
+                                );
+                              }
+                            },
+                            child: const Text('Xem chi tiết'),
+                          ),
+                        if (!widget.journal ||
+                            contract.status == ContractStatus.active ||
+                            contract.originalStatus == 'CHO_KY' ||
+                            contract.originalStatus == 'DA_KY')
+                          ..._buildActionButtons(
+                            context,
+                            contract,
+                          ).where((widget) => widget is! SizedBox),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

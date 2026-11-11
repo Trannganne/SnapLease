@@ -143,7 +143,7 @@ void main() {
     expect(result.emailMask, 'l***@example.invalid');
   });
 
-  test('SMTP 503 displays ProblemDetails title without retrying', () async {
+  test('SMTP 503 displays a safe server message without retrying', () async {
     const title =
         'Không thể gửi OTP qua email. Yêu cầu ký đã được hủy; vui lòng thử lại.';
     final adapter = _SigningAdapter([
@@ -158,7 +158,7 @@ void main() {
 
     await expectLater(
       repository.uploadPdfAndRequestOtp(contract, pdf, true),
-      throwsA(title),
+      throwsA('Hệ thống đang gặp sự cố. Vui lòng thử lại sau ít phút.'),
     );
 
     expect(adapter.requests, hasLength(2));
@@ -242,7 +242,7 @@ void main() {
         ]);
         expect(
           (cubit.state as ContractSigningFailure).error,
-          'Máy chủ gặp lỗi khi yêu cầu OTP (HTTP 500). Vui lòng liên hệ hỗ trợ.',
+          'Hệ thống đang gặp sự cố. Vui lòng thử lại sau ít phút.',
         );
         expect(adapter.requests.map((r) => '${r.method} ${r.path}'), [
           'PUT $basePath/tep-pdf',
@@ -255,20 +255,21 @@ void main() {
     },
   );
 
-  test('empty PDF server failure names upload and never requests OTP', () async {
-    final adapter = _SigningAdapter([ResponseBody.fromString('', 500)]);
-    dio.httpClientAdapter = adapter;
+  test(
+    'empty PDF server failure names upload and never requests OTP',
+    () async {
+      final adapter = _SigningAdapter([ResponseBody.fromString('', 500)]);
+      dio.httpClientAdapter = adapter;
 
-    await expectLater(
-      repository.uploadPdfAndRequestOtp(contract, pdf, true),
-      throwsA(
-        'Máy chủ gặp lỗi khi tải PDF hợp đồng (HTTP 500). Vui lòng liên hệ hỗ trợ.',
-      ),
-    );
-    expect(adapter.requests.map((r) => '${r.method} ${r.path}'), [
-      'PUT $basePath/tep-pdf',
-    ]);
-  });
+      await expectLater(
+        repository.uploadPdfAndRequestOtp(contract, pdf, true),
+        throwsA('Hệ thống đang gặp sự cố. Vui lòng thử lại sau ít phút.'),
+      );
+      expect(adapter.requests.map((r) => '${r.method} ${r.path}'), [
+        'PUT $basePath/tep-pdf',
+      ]);
+    },
+  );
 
   test(
     'non-map error response uses fallback instead of throwing a type error',
@@ -280,9 +281,7 @@ void main() {
 
       await expectLater(
         repository.uploadPdfAndRequestOtp(contract, pdf, true),
-        throwsA(
-          'Máy chủ gặp lỗi khi yêu cầu OTP (HTTP 503). Vui lòng liên hệ hỗ trợ.',
-        ),
+        throwsA('Hệ thống đang gặp sự cố. Vui lòng thử lại sau ít phút.'),
       );
     },
   );
@@ -296,7 +295,7 @@ void main() {
     await expectLater(
       repository.uploadPdfAndRequestOtp(contract, pdf, true),
       throwsA(
-        'Hết thời gian chờ khi yêu cầu OTP. Chưa xác định kết quả; vui lòng tải lại trạng thái trước khi thử lại.',
+        'Kết nối mất quá nhiều thời gian. Vui lòng thử lại. Chưa xác định kết quả; vui lòng tải lại trạng thái trước khi thử lại.',
       ),
     );
 
@@ -311,9 +310,7 @@ void main() {
 
     await expectLater(
       repository.uploadPdfAndRequestOtp(contract, pdf, true),
-      throwsA(
-        'Không thể kết nối máy chủ khi yêu cầu OTP. Vui lòng kiểm tra kết nối.',
-      ),
+      throwsA('Không thể kết nối đến hệ thống. Vui lòng thử lại sau.'),
     );
     expect(adapter.requests, hasLength(2));
   });
@@ -329,7 +326,7 @@ void main() {
       await expectLater(
         repository.verifyOtp(contract, 'OFFLINE_CONFIRMATION', 'dummy', true),
         throwsA(
-          'Hết thời gian chờ khi xác nhận OTP. Chưa xác định kết quả; vui lòng tải lại trạng thái trước khi thử lại.',
+          'Kết nối mất quá nhiều thời gian. Vui lòng thử lại. Chưa xác định kết quả; vui lòng tải lại trạng thái trước khi thử lại.',
         ),
       );
 
@@ -351,9 +348,7 @@ void main() {
 
       await expectLater(
         repository.verifyOtp(contract, 'OFFLINE_CONFIRMATION', 'dummy', true),
-        throwsA(
-          'Máy chủ gặp lỗi khi xác nhận OTP (HTTP 500). Vui lòng liên hệ hỗ trợ.',
-        ),
+        throwsA('Hệ thống đang gặp sự cố. Vui lòng thử lại sau ít phút.'),
       );
       expect(adapter.requests.map((r) => '${r.method} ${r.path}'), [
         'PUT $basePath/ky',

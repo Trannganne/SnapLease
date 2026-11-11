@@ -8,12 +8,14 @@ class ContractListState extends Equatable {
   final List<ContractSummaryModel> allContracts;
   final ContractStatus selectedFilter;
   final String? errorMessage;
+  final RentalJournal? journal;
 
   const ContractListState({
     this.status = ContractListStatus.initial,
     this.allContracts = const [],
     this.selectedFilter = ContractStatus.all,
     this.errorMessage,
+    this.journal,
   });
 
   List<ContractSummaryModel> get filteredContracts {
@@ -26,15 +28,23 @@ class ContractListState extends Equatable {
     List<ContractSummaryModel>? allContracts,
     ContractStatus? selectedFilter,
     String? errorMessage,
+    RentalJournal? journal,
   }) {
     return ContractListState(
       status: status ?? this.status,
       allContracts: allContracts ?? this.allContracts,
       selectedFilter: selectedFilter ?? this.selectedFilter,
-      errorMessage: errorMessage ?? this.errorMessage,
+      errorMessage: errorMessage,
+      journal: journal ?? this.journal,
     );
   }
 
   @override
-  List<Object?> get props => [status, allContracts, selectedFilter, errorMessage];
+  List<Object?> get props => [
+    status,
+    allContracts,
+    selectedFilter,
+    errorMessage,
+    journal,
+  ];
 }

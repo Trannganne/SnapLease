@@ -66,7 +66,9 @@ class _WarningBodyState extends State<_WarningBody>
               ? isDark
                   ? const Color(0xFFFCA5A5)
                   : const Color(0xFFB91C1C)
-              : colors.tertiary;
+              : isDark
+              ? const Color(0xFFFDBA74)
+              : const Color(0xFFC2410C);
       final branch =
           widget.branchName.trim().isEmpty
               ? 'chi nhánh đã thuê'
@@ -86,14 +88,18 @@ class _WarningBodyState extends State<_WarningBody>
                     ? isDark
                         ? const Color(0xFF261B1D)
                         : const Color(0xFFFFF5F5)
-                    : colors.tertiaryContainer,
+                    : isDark
+                    ? const Color(0xFF2B211A)
+                    : const Color(0xFFFFF7ED),
             border: Border.all(
               color:
                   overdue
                       ? isDark
                           ? const Color(0xFF65343A)
                           : const Color(0xFFFECACA)
-                      : color,
+                      : isDark
+                      ? const Color(0xFF75452B)
+                      : const Color(0xFFFED7AA),
             ),
             borderRadius: BorderRadius.circular(overdue ? 16 : 12),
           ),
@@ -101,9 +107,11 @@ class _WarningBodyState extends State<_WarningBody>
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Icon(
-                overdue ? Icons.warning_amber_rounded : Icons.schedule_outlined,
+                overdue
+                    ? Icons.warning_amber_rounded
+                    : Icons.warning_amber_outlined,
                 color: color,
-                size: overdue ? 20 : null,
+                size: 20,
               ),
               const SizedBox(width: 8),
               Expanded(
@@ -113,23 +121,25 @@ class _WarningBodyState extends State<_WarningBody>
                     AppText(
                       overdue ? 'Quá hạn trả thiết bị' : 'Sắp đến hạn trả',
                       fontWeight: FontWeight.bold,
-                      color: overdue ? color : colors.onTertiaryContainer,
+                      color: color,
                     ),
                     SizedBox(height: overdue ? 6 : 4),
                     AppText(
                       'Hạn trả: ${DateFormat('HH:mm dd/MM/yyyy').format(widget.deadline.vietnamDue)} (giờ Việt Nam)',
                       fontSize: 13,
                       color: overdue ? color : null,
-                      fontWeight: overdue ? FontWeight.w600 : null,
+                      fontWeight: FontWeight.w600,
                     ),
                     SizedBox(height: overdue ? 6 : 4),
                     AppText(
                       'Vui lòng mang thiết bị đến $branch để nhân viên xác nhận nhận trả.',
                       fontSize: 13,
                       color:
-                          overdue && !isDark
-                              ? const Color(0xFF334155)
-                              : colors.onSurface,
+                          overdue
+                              ? isDark
+                                  ? colors.onSurface
+                                  : const Color(0xFF334155)
+                              : colors.onSurfaceVariant,
                     ),
                     if (overdue) ...[
                       const SizedBox(height: 8),
