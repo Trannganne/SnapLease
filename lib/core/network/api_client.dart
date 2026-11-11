@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import '../storage/token_storage.dart';
 import 'api_config.dart';
 
@@ -30,6 +31,12 @@ class ApiClient {
           return handler.next(options);
         },
         onError: (error, handler) async {
+          if (kDebugMode) {
+            debugPrint(
+              '[api] method=${error.requestOptions.method} '
+              'status=${error.response?.statusCode ?? 'none'} type=${error.type.name}',
+            );
+          }
           // schema33-v2/security-epoch changes invalidate older Bearer tokens.
           // A late 401 must never log out a newer session or retry the request.
           if (error.response?.statusCode == 401 &&

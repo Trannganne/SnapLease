@@ -10,8 +10,6 @@ import 'package:rentcam/domain/entities/product.dart';
 import 'package:rentcam/features/catalog/data/catalog_repository.dart';
 import 'package:rentcam/features/cart/bloc/cart_bloc.dart';
 import 'package:rentcam/features/cart/data/repositories/mock_cart_repository.dart';
-import 'package:rentcam/features/home/bloc/home_bloc.dart';
-import 'package:rentcam/features/home/bloc/home_state.dart';
 import 'package:rentcam/features/home/presentation/home_page.dart';
 import 'package:rentcam/features/home/presentation/widgets/product_card.dart';
 import 'package:rentcam/features/home/presentation/widgets/product_card_skeleton.dart';
@@ -132,40 +130,25 @@ void main() {
   );
 
   testWidgets(
-    'Home initial camera, content retained on refresh, error removes loader',
+    'Home shortcuts remain available without waiting for catalog data',
     (tester) async {
-      final home = _Home();
       final cart = CartBloc(repository: MockCartRepository());
-      addTearDown(home.close);
       addTearDown(cart.close);
       await tester.pumpWidget(
         app(
           MultiBlocProvider(
-            providers: [
-              BlocProvider<HomeBloc>.value(value: home),
-              BlocProvider<CartBloc>.value(value: cart),
-            ],
+            providers: [BlocProvider<CartBloc>.value(value: cart)],
             child: const HomeView(),
           ),
         ),
       );
-      expect(find.byType(SnapLoadingView), findsOneWidget);
-      home.show(
-        HomeState(status: HomeStatus.loaded, popularProducts: [product]),
-      );
-      await tester.pump();
-      expect(find.byType(ProductCard), findsOneWidget);
-      home.show(
-        HomeState(status: HomeStatus.loading, popularProducts: [product]),
-      );
-      await tester.pump();
+      await tester.pumpAndSettle();
       expect(find.byType(SnapLoadingView), findsNothing);
-      expect(find.byType(ProductCard), findsOneWidget);
-      expect(find.byType(SnapLoadingProgress), findsOneWidget);
-      home.show(const HomeState(status: HomeStatus.error));
-      await tester.pump();
-      expect(find.byType(SnapLoadingProgress), findsNothing);
+      expect(find.byType(ProductCard), findsNothing);
+      expect(find.text('QUYẾT TOÁN'), findsOneWidget);
+      expect(find.text('LỊCH SỬ BÀN GIAO'), findsOneWidget);
       expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
     },
   );
 
@@ -311,11 +294,6 @@ void main() {
 }
 
 // Controlled presentation states; no HTTP requests, timers, or production logic changes.
-class _Home extends HomeBloc {
-  _Home() : super(repository: CatalogRepository());
-  void show(HomeState value) => emit(value);
-}
-
 class _Explore extends ExploreBloc {
   _Explore() : super(repository: CatalogRepository());
   void show(ExploreState value) => emit(value);

@@ -1,3 +1,4 @@
+import 'package:rentcam/core/network/customer_error_message.dart';
 import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../data/repositories/review_repository.dart';
@@ -101,7 +102,7 @@ class ReviewCubit extends Cubit<ReviewState> {
       );
     } catch (e) {
       if (_active(generation)) {
-        emit(ReviewState(loadError: e.toString()));
+        emit(ReviewState(loadError: customerErrorMessage(e)));
       }
     }
   }
@@ -261,7 +262,7 @@ class ReviewCubit extends Cubit<ReviewState> {
         emit(
           state.copyWith(
             formStatus: ReviewFormStatus.failure,
-            errorMessage: e.toString().replaceFirst('Exception: ', ''),
+            errorMessage: customerErrorMessage(e),
           ),
         );
       }
@@ -377,7 +378,7 @@ class ReviewCubit extends Cubit<ReviewState> {
             errorMessage:
                 unknown
                     ? 'Đánh giá đã lưu. Một ảnh chưa xác định kết quả; hãy đối soát, không tải lại ảnh đó.'
-                    : 'Đánh giá đã lưu. Một số ảnh chưa gửi: $e',
+                    : 'Đánh giá đã lưu. Một số ảnh chưa gửi: ${customerErrorMessage(e)}',
           ),
         );
         return;
@@ -453,7 +454,8 @@ class ReviewCubit extends Cubit<ReviewState> {
         emit(
           state.copyWith(
             formStatus: ReviewFormStatus.failure,
-            errorMessage: 'Không đối soát được ảnh. Không tự gửi lại: $e',
+            errorMessage:
+                'Không đối soát được ảnh. Không tự gửi lại: ${customerErrorMessage(e)}',
           ),
         );
       }

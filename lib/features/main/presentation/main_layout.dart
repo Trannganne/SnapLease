@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../home/presentation/home_page.dart';
 import '../../account/presentation/account_page.dart';
+import '../../account/presentation/bloc/account_cubit.dart';
 import '../../explore/presentation/explore_page.dart';
 import '../../contract/presentation/list/contract_list_page.dart';
 import '../../explore/bloc/explore_bloc.dart';
@@ -51,6 +52,7 @@ class _MainLayoutState extends State<MainLayout> {
       ],
       child: MultiBlocProvider(
         providers: [
+          BlocProvider<AccountCubit>(create: (_) => AccountCubit()..load()),
           BlocProvider<ExploreBloc>(
             create:
                 (context) =>
@@ -67,7 +69,10 @@ class _MainLayoutState extends State<MainLayout> {
     return Builder(
       builder: (context) {
         final List<Widget> pages = [
-          HomePage(onNavigateToExplore: _navigateToExplore),
+          HomePage(
+            onNavigateToExplore: _navigateToExplore,
+            onNavigateToNotifications: () => setState(() => _currentIndex = 3),
+          ),
           const ExplorePage(),
           const ContractListPage(),
           const NotificationPage(),

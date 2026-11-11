@@ -7,6 +7,8 @@ class AppImage extends StatelessWidget {
   final double? height;
   final BoxFit fit;
   final double iconSize;
+  final Widget? placeholder;
+  final Widget? loading;
 
   const AppImage({
     super.key,
@@ -15,6 +17,8 @@ class AppImage extends StatelessWidget {
     this.height,
     this.fit = BoxFit.cover,
     this.iconSize = 50,
+    this.placeholder,
+    this.loading,
   });
 
   @override
@@ -25,7 +29,8 @@ class AppImage extends StatelessWidget {
 
     String resolvedUrl = imageUrl;
     if (!imageUrl.startsWith('http') && !imageUrl.startsWith('assets/')) {
-      resolvedUrl = '${ApiConfig.baseUrl}${imageUrl.startsWith('/') ? '' : '/'}$imageUrl';
+      resolvedUrl =
+          '${ApiConfig.baseUrl}${imageUrl.startsWith('/') ? '' : '/'}$imageUrl';
     }
 
     if (resolvedUrl.startsWith('http')) {
@@ -34,13 +39,14 @@ class AppImage extends StatelessWidget {
         width: width,
         height: height,
         fit: fit,
-        errorBuilder: (context, error, stackTrace) => _buildPlaceholder(context),
+        errorBuilder:
+            (context, error, stackTrace) => _buildPlaceholder(context),
         loadingBuilder: (context, child, loadingProgress) {
           if (loadingProgress == null) return child;
           return SizedBox(
             width: width,
             height: height,
-            child: _buildPlaceholder(context),
+            child: loading ?? _buildPlaceholder(context),
           );
         },
       );
@@ -50,28 +56,33 @@ class AppImage extends StatelessWidget {
         width: width,
         height: height,
         fit: fit,
-        errorBuilder: (context, error, stackTrace) => _buildPlaceholder(context),
+        errorBuilder:
+            (context, error, stackTrace) => _buildPlaceholder(context),
       );
     }
   }
 
   Widget _buildPlaceholder(BuildContext context) {
+    if (placeholder != null) {
+      return SizedBox(width: width, height: height, child: placeholder);
+    }
     return Image.asset(
       'assets/images/camera.png',
       width: width,
       height: height,
       fit: fit,
-      errorBuilder: (context, error, stackTrace) => SizedBox(
-        width: width,
-        height: height,
-        child: Center(
-          child: Icon(
-            Icons.camera_alt,
-            size: iconSize,
-            color: Theme.of(context).colorScheme.outline,
+      errorBuilder:
+          (context, error, stackTrace) => SizedBox(
+            width: width,
+            height: height,
+            child: Center(
+              child: Icon(
+                Icons.camera_alt,
+                size: iconSize,
+                color: Theme.of(context).colorScheme.outline,
+              ),
+            ),
           ),
-        ),
-      ),
     );
   }
 }

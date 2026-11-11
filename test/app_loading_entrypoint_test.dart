@@ -114,7 +114,7 @@ void main() {
         '/review/CT1': 'Đang tải thông tin đánh giá',
       };
       for (final route in routes.entries) {
-        AppRouter.router.go('/test-api');
+        AppRouter.router.go('/login');
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
         AppRouter.router.go(route.key);
@@ -152,7 +152,7 @@ void main() {
       }
       expect(held.methods, isNotEmpty);
       expect(held.methods.every((method) => method == 'GET'), isTrue);
-      AppRouter.router.go('/test-api');
+      AppRouter.router.go('/login');
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       await tester.pumpWidget(const SizedBox());

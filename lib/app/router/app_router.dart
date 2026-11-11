@@ -5,7 +5,9 @@ import '../../features/auth/register/presentation/register_page.dart';
 import '../../features/main/presentation/main_layout.dart';
 import '../../features/device_detail/presentation/device_detail_page.dart';
 import '../../features/identity_verification/presentation/identity_verification_page.dart';
-import '../../features/identity_verification/presentation/selfie_camera_page.dart';
+import '../../features/home/domain/rental_activity.dart';
+import '../../features/home/presentation/rental_activity_page.dart';
+import '../../features/branches/presentation/branch_directory_page.dart';
 import '../../features/rental_confirmation/presentation/rental_confirmation_page.dart';
 import '../../features/contract/presentation/contract_page.dart';
 import '../../features/contract/presentation/settlement/settlement_detail_page.dart';
@@ -20,7 +22,7 @@ import '../../features/contract/presentation/renewal/contract_renewal_page.dart'
 import '../../features/payment/presentation/payment_page.dart';
 import '../../features/payment/presentation/payment_success_page.dart';
 import '../../features/payment/presentation/payment_result_page.dart';
-import '../../features/test_api/presentation/test_api_page.dart';
+import '../../core/storage/token_storage.dart';
 import 'package:flutter/foundation.dart';
 import '../../features/notification/domain/models/notification_item_model.dart';
 import '../../features/notification/presentation/notification_detail_page.dart';
@@ -33,8 +35,13 @@ import '../../features/contract/data/repositories/contract_repository.dart';
 import '../../core/navigation/app_route_observer.dart';
 import '../../features/auth/password_recovery/presentation/password_recovery_page.dart';
 import '../../features/chat/presentation/chat_page.dart';
+import '../../features/auth/change_password/presentation/change_password_page.dart';
+import '../../features/contract/presentation/journal/rental_journal_page.dart';
+import '../../features/account/presentation/support_center_page.dart';
 
 class AppRouter {
+  static const String rentalActivities = '/rental-activity';
+  static const String branches = '/branches';
   static const String login = '/login';
   static const String register = '/register';
   static const String forgotPassword = '/forgot-password';
@@ -43,18 +50,21 @@ class AppRouter {
   static const String home = '/';
   static const String testApi = '/test-api';
   static const String cart = '/cart';
+  static const String supportCenter = '/support';
   static const String chat = '/support/chat';
+  static const String changePassword = '/change-password';
+  static const String rentalJournal = '/rental-journal';
 
   static final GoRouter router = createRouter();
 
-  static GoRouter createRouter({String initialLocation = testApi}) {
+  static GoRouter createRouter({String initialLocation = home}) {
     Object? pendingAuthLink;
     String? pendingAuthPath;
     int authEntry = 0;
     return GoRouter(
       observers: [appRouteObserver],
       initialLocation: initialLocation,
-      redirect: (context, state) {
+      redirect: (context, state) async {
         final uri = state.uri;
         if (uri.scheme == 'rentalcamera' && uri.host == 'auth-link') {
           String? token;
@@ -98,14 +108,37 @@ class AppRouter {
         if (uri.scheme == 'rentalcamera' && uri.host == 'payment-result') {
           return Uri(path: '/payment-result', query: uri.query).toString();
         }
+        if (uri.path == testApi ||
+            (!kDebugMode &&
+                const [
+                  '/notification-preview',
+                  '/review-preview',
+                ].contains(uri.path))) {
+          return home;
+        }
+        if (!const [
+          login,
+          register,
+          forgotPassword,
+          resetPassword,
+          verifyEmail,
+        ].contains(uri.path)) {
+          final token = await TokenStorage.getToken();
+          if (token == null || token.isEmpty) return login;
+        }
         return null;
       },
       routes: [
-        GoRoute(
-          path: testApi,
-          builder: (context, state) => const TestApiPage(),
-        ),
+        GoRoute(path: testApi, redirect: (context, state) => home),
         GoRoute(path: login, builder: (context, state) => const LoginPage()),
+        GoRoute(
+          path: changePassword,
+          builder: (context, state) => const ChangePasswordPage(),
+        ),
+        GoRoute(
+          path: rentalJournal,
+          builder: (context, state) => const RentalJournalPage(),
+        ),
         GoRoute(
           path: register,
           builder: (context, state) => const RegisterPage(),
@@ -156,7 +189,28 @@ class AppRouter {
           },
         ),
         GoRoute(path: cart, builder: (context, state) => const CartPage()),
+        GoRoute(
+          path: branches,
+          builder: (context, state) => const BranchDirectoryPage(),
+        ),
+        GoRoute(
+          path: '$rentalActivities/:kind',
+          builder: (context, state) {
+            final name = state.pathParameters['kind'];
+            final kind =
+                RentalActivityKind.values
+                    .where((kind) => kind.name == name)
+                    .firstOrNull;
+            return kind == null
+                ? const MainLayout()
+                : RentalActivityPage(kind: kind);
+          },
+        ),
         GoRoute(path: chat, builder: (context, state) => const ChatPage()),
+        GoRoute(
+          path: supportCenter,
+          builder: (context, state) => const SupportCenterPage(),
+        ),
         GoRoute(
           path: '/contracts',
           redirect: (context, state) => '/?tab=contracts',
@@ -174,16 +228,14 @@ class AppRouter {
           path: '/identity-verification',
           builder:
               (context, state) => IdentityVerificationPage(
+                beforeReservation:
+                    state.extra is Map &&
+                    (state.extra as Map)['beforeReservation'] == true,
                 fromAccount:
                     state.extra is Map &&
                     (state.extra as Map)['fromAccount'] == true,
               ),
         ),
-        GoRoute(
-          path: SelfieCameraPage.routePath,
-          builder: (context, state) => const SelfieCameraPage(),
-        ),
-
         GoRoute(
           path: '/rental-confirmation',
           builder: (context, state) => const RentalConfirmationPage(),

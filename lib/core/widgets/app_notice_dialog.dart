@@ -10,6 +10,7 @@ Future<bool?> showAppNoticeDialog(
   String? secondaryAction,
   IconData? icon,
   Color? iconColor,
+  Widget? details,
 }) => showDialog<bool>(
   context: context,
   builder:
@@ -42,9 +43,16 @@ Future<bool?> showAppNoticeDialog(
                   ],
                 ),
         content: SingleChildScrollView(
-          child: AppText(
-            message,
-            textAlign: icon == null ? null : TextAlign.center,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              AppText(
+                message,
+                textAlign: icon == null ? null : TextAlign.center,
+              ),
+              if (details != null) ...[const SizedBox(height: 16), details],
+            ],
           ),
         ),
         actions: [

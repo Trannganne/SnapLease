@@ -589,6 +589,93 @@ void main() {
     },
   );
 
+  for (final size in [const Size(390, 844), const Size(360, 640)]) {
+    testWidgets('OTP stays accessible with keyboard open and closed at $size', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetViewInsets);
+      final bloc = _Signing();
+      addTearDown(bloc.close);
+      await tester.pumpWidget(
+        app(
+          Scaffold(
+            body: Builder(
+              builder:
+                  (context) => TextButton(
+                    onPressed:
+                        () => showDialog<void>(
+                          context: context,
+                          builder:
+                              (_) => BlocProvider<ContractSigningCubit>.value(
+                                value: bloc,
+                                child: OtpVerificationDialog(
+                                  contract: contract,
+                                  maXacNhan: 'OTP-FIXTURE',
+                                  emailMask: 't***@test.invalid',
+                                  expiredAt: DateTime.now().add(
+                                    const Duration(minutes: 2),
+                                  ),
+                                  daDongYDieuKhoan: true,
+                                ),
+                              ),
+                        ),
+                    child: const Text('Open OTP'),
+                  ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open OTP'));
+      await tester.pumpAndSettle();
+      final dialog = find.byType(Dialog);
+      final scroll = find.descendant(
+        of: dialog,
+        matching: find.byType(SingleChildScrollView),
+      );
+      final closedHeight = tester.getSize(scroll).height;
+      final scrollState = tester.state<ScrollableState>(
+        find.descendant(of: scroll, matching: find.byType(Scrollable)).first,
+      );
+      expect(scrollState.position.maxScrollExtent, 0);
+      await tester.enterText(find.byType(TextField), '123456');
+      tester.view.viewInsets = const FakeViewPadding(bottom: 320);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(tester.getSize(scroll).height, lessThan(closedHeight));
+      expect(scrollState.position.maxScrollExtent, greaterThan(0));
+      for (final target in [
+        find.byType(TextField),
+        find.textContaining('Mã hết hạn sau:'),
+        find.widgetWithText(PrimaryButton, 'Xác nhận'),
+      ]) {
+        await tester.ensureVisible(target);
+        await tester.pumpAndSettle();
+        final rect = tester.getRect(target);
+        expect(rect.top, greaterThanOrEqualTo(0));
+        expect(rect.bottom, lessThanOrEqualTo(size.height - 320));
+        expect(target.hitTestable(), findsOneWidget);
+      }
+      expect(
+        tester.widget<PrimaryButton>(find.byType(PrimaryButton)).onPressed,
+        isNotNull,
+      );
+      tester.view.resetViewInsets();
+      await tester.pumpAndSettle();
+      expect(tester.getSize(scroll).height, closedHeight);
+      expect(scrollState.position.maxScrollExtent, 0);
+      expect(
+        tester.widget<EditableText>(find.byType(EditableText)).controller.text,
+        '123456',
+      );
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
   testWidgets(
     'OTP overlay is unique, failure keeps input, existing close works while processing',
     (tester) async {

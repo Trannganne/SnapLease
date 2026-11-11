@@ -23,12 +23,25 @@ class RentCamApp extends StatefulWidget {
 
 class _RentCamAppState extends State<RentCamApp> {
   StreamSubscription<String>? _opens;
+  StreamSubscription<void>? _sessionChanges;
   @override
   void initState() {
     super.initState();
     ChatHistoryStore.instance.attach();
+    // A confirmed 401 already clears TokenStorage in ApiClient. Refresh routing
+    // for that session change; transport failures leave the session intact.
+    _sessionChanges = TokenStorage.changes.listen(
+      (_) => AppRouter.router.refresh(),
+    );
     _opens = PushService.instance.opens.stream.listen((id) async {
-      if (await TokenStorage.getToken() == null) return;
+      final generation = TokenStorage.generation;
+      // Let the initial router and a successful login finish their navigation.
+      await WidgetsBinding.instance.endOfFrame;
+      if (await TokenStorage.getToken() == null ||
+          TokenStorage.isChanging ||
+          generation != TokenStorage.generation) {
+        return;
+      }
       if (!mounted || PushService.instance.pendingNotificationId != id) return;
       PushService.instance.pendingNotificationId = null;
       AppRouter.router.push('/notification/${Uri.encodeComponent(id)}');
@@ -38,6 +51,7 @@ class _RentCamAppState extends State<RentCamApp> {
   @override
   void dispose() {
     _opens?.cancel();
+    _sessionChanges?.cancel();
     super.dispose();
   }
 

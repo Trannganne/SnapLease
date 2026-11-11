@@ -436,16 +436,13 @@ void main() {
     (tester) async {
       final json = {
         ...fixture(status: 'DA_HUY'),
-        'yeuCauHuy': [
-          {
-            'id': 'YH1',
-            'trangThai': 'DA_DUYET',
-            'tienKhauTru': 30,
-            'tienCocPhaiHoan': 70,
-            'tienThuePhaiHoan': 50,
-            'tienThuThuaPhaiHoan': 100,
-          },
-        ],
+        'doiSoatHuy': {
+          'maHopDong': 'HDTEST',
+          'tienKhauTruHuy': 30,
+          'tienCocPhaiHoanKhiHuy': 70,
+          'tienThuePhaiHoanKhiHuy': 50,
+          'tienThuThuaPhaiHoanKhiHuy': 100,
+        },
         'hoanTienHuy': [
           {
             'maThanhToan': 'TT1',
@@ -464,13 +461,10 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Yêu cầu hủy và khoản phải hoàn'), findsOneWidget);
-      expect(
-        find.textContaining('Thu thừa phải hoàn đủ: 100đ'),
-        findsOneWidget,
-      );
-      expect(find.textContaining('chưa xác nhận hoàn'), findsOneWidget);
-      expect(find.textContaining('Đã xác nhận hoàn thực tế'), findsNothing);
+      expect(find.text('Đối soát / Quyết toán hủy hợp đồng'), findsOneWidget);
+      expect(find.text('Tiền thu thừa phải hoàn'), findsOneWidget);
+      expect(find.textContaining('Đang chờ hoàn'), findsOneWidget);
+      expect(find.textContaining('Đã ghi nhận hoàn thực tế'), findsNothing);
     },
   );
 }
