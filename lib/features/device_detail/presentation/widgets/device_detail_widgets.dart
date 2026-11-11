@@ -7,6 +7,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:intl/intl.dart';
 import '../../../rental/bloc/rental_bloc.dart';
 import '../../../../core/widgets/app_availability_calendar.dart';
+import '../../../../core/formatters/app_money_formatter.dart';
 
 class DeviceImageGallery extends StatefulWidget {
   final List<String> images;
@@ -777,7 +778,11 @@ class BranchAvailabilitySection extends StatelessWidget {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            AppText('Khả dụng tại', fontSize: 16, fontWeight: FontWeight.bold),
+            AppText(
+              'Hôm nay khả dụng tại',
+              fontSize: 16,
+              fontWeight: FontWeight.bold,
+            ),
             AppText(
               '${branches.length} cơ sở',
               fontSize: 12,
@@ -984,6 +989,11 @@ class PriceSummaryCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return BlocBuilder<RentalBloc, RentalState>(
       builder: (context, rentalState) {
+        // Catalog quotes are flat; a hold stores its amounts in baoGia lines.
+        final pricing =
+            rentalState.priceQuote == null ? null : rentalState.pricing;
+        final quoteError = pricing?.validationError;
+        const money = AppMoneyFormatter();
         return Container(
           padding: EdgeInsets.all(16),
           decoration: BoxDecoration(
@@ -1029,42 +1039,36 @@ class PriceSummaryCard extends StatelessWidget {
                     child: CircularProgressIndicator(),
                   ),
                 )
-              else if (rentalState.checkError != null)
+              else if (rentalState.checkError != null || quoteError != null)
                 Center(
                   child: Padding(
                     padding: const EdgeInsets.symmetric(vertical: 16.0),
                     child: AppText(
-                      'Lỗi: ${rentalState.checkError}',
+                      'Lỗi: ${rentalState.checkError ?? quoteError}',
                       color: Theme.of(context).colorScheme.error,
                       fontWeight: FontWeight.w500,
                       textAlign: TextAlign.center,
                     ),
                   ),
                 )
-              else if (rentalState.priceQuote != null)
+              else if (pricing != null)
                 Column(
                   children: [
                     _buildPriceRow(
                       'Thời gian thuê',
-                      '${rentalState.priceQuote!['soNgayTinhPhi']} ngày × ${rentalState.quantity} thiết bị',
+                      '${pricing.days} ngày × ${rentalState.quantity} thiết bị',
                       context,
                     ),
                     const SizedBox(height: 8),
                     _buildPriceRow(
                       'Tiền thuê',
-                      NumberFormat.currency(
-                        locale: 'vi_VN',
-                        symbol: 'đ',
-                      ).format(rentalState.priceQuote!['tongTienThue']),
+                      money.format(pricing.rental),
                       context,
                     ),
                     const SizedBox(height: 8),
                     _buildPriceRow(
                       'Tiền cọc',
-                      NumberFormat.currency(
-                        locale: 'vi_VN',
-                        symbol: 'đ',
-                      ).format(rentalState.priceQuote!['tongTienCoc']),
+                      money.format(pricing.deposit),
                       context,
                     ),
                     if (rentalState.priceQuote!['phanTramGiamGia'] != null &&
@@ -1083,13 +1087,7 @@ class PriceSummaryCard extends StatelessWidget {
                     ),
                     _buildPriceRow(
                       'Tạm tính',
-                      NumberFormat.currency(
-                        locale: 'vi_VN',
-                        symbol: 'đ',
-                      ).format(
-                        (rentalState.priceQuote!['tongTienThue'] as num) +
-                            (rentalState.priceQuote!['tongTienCoc'] as num),
-                      ),
+                      money.format(pricing.total),
                       context,
                       isTotal: true,
                     ),
@@ -1122,21 +1120,29 @@ class PriceSummaryCard extends StatelessWidget {
   }) {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        AppText(
-          label,
-          color:
-              isTotal
-                  ? Theme.of(context).colorScheme.onSurface
-                  : Theme.of(context).colorScheme.onSurfaceVariant,
-          fontWeight: isTotal ? FontWeight.bold : FontWeight.normal,
-          fontSize: isTotal ? 16 : 14,
+        Expanded(
+          child: AppText(
+            label,
+            color:
+                isTotal
+                    ? Theme.of(context).colorScheme.onSurface
+                    : Theme.of(context).colorScheme.onSurfaceVariant,
+            fontWeight: isTotal ? FontWeight.bold : FontWeight.normal,
+            fontSize: isTotal ? 16 : 14,
+          ),
         ),
-        AppText(
-          value,
-          fontWeight: isTotal ? FontWeight.bold : FontWeight.w600,
-          color: valueColor ?? Theme.of(context).colorScheme.onSurface,
-          fontSize: isTotal ? 18 : 14,
+        const SizedBox(width: 8),
+        Flexible(
+          flex: 2,
+          child: AppText(
+            value,
+            textAlign: TextAlign.right,
+            fontWeight: isTotal ? FontWeight.bold : FontWeight.w600,
+            color: valueColor ?? Theme.of(context).colorScheme.onSurface,
+            fontSize: isTotal ? 18 : 14,
+          ),
         ),
       ],
     );
@@ -1159,6 +1165,8 @@ class DeviceDetailBottomBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final pricing = rentalState.priceQuote == null ? null : rentalState.pricing;
+    final quoteError = pricing?.validationError;
     String title = 'Tạm tính / ngày';
     String valueStr = pricePerDay
         .replaceAll('đ/ngày', '')
@@ -1174,7 +1182,7 @@ class DeviceDetailBottomBar extends StatelessWidget {
         child: CircularProgressIndicator(strokeWidth: 2),
       );
       title = 'Đang tính...';
-    } else if (rentalState.checkError != null) {
+    } else if (rentalState.checkError != null || quoteError != null) {
       priceWidget = AppText(
         'Lỗi',
         fontSize: 20,
@@ -1183,24 +1191,20 @@ class DeviceDetailBottomBar extends StatelessWidget {
       );
       title = 'Báo giá';
       unit = '';
-    } else if (rentalState.priceQuote != null) {
+    } else if (pricing != null) {
       title = 'Tạm tính';
-      valueStr =
-          NumberFormat.currency(
-            locale: 'vi_VN',
-            symbol: '',
-          ).format(rentalState.priceQuote!['tongTienThue']).trim();
-      unit = 'đ';
-      priceWidget = Row(
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: [
-          AppText(valueStr, fontSize: 20, fontWeight: FontWeight.bold),
-          AppText(
-            unit,
-            fontSize: 12,
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
-          ),
-        ],
+      priceWidget = AppText(
+        const AppMoneyFormatter().format(pricing.rental),
+        fontSize: 20,
+        fontWeight: FontWeight.bold,
+      );
+    } else if (rentalState.pickupDate != null &&
+        rentalState.returnDate != null) {
+      title = 'Báo giá';
+      priceWidget = AppText(
+        'Chưa có báo giá',
+        fontSize: 14,
+        color: Theme.of(context).colorScheme.onSurfaceVariant,
       );
     } else {
       priceWidget = Row(
@@ -1252,14 +1256,14 @@ class DeviceDetailBottomBar extends StatelessWidget {
           ),
           const SizedBox(width: 16),
           IconButton(
-            onPressed: onAddToCart,
+            onPressed: rentalState.isValidToRent ? onAddToCart : null,
             icon: const Icon(Icons.add_shopping_cart),
             tooltip: 'Thêm vào giỏ hàng',
           ),
           Expanded(
             child: PrimaryButton(
               text: 'Tiếp tục thuê',
-              onPressed: onContinue,
+              onPressed: rentalState.isValidToRent ? onContinue : null,
               isLoading: rentalState.isCreatingReservation,
               showLoadingAnimation: false,
             ),

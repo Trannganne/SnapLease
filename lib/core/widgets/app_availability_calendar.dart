@@ -4,6 +4,9 @@ import 'app_text.dart';
 import 'primary_button.dart';
 import '../formatters/rental_time_formatter.dart';
 import '../../features/device_detail/data/device_detail_repository.dart';
+import '../../features/branches/data/branch_working_hours_repository.dart';
+import '../../features/branches/domain/branch_working_hours.dart';
+import 'branch_return_time_picker.dart';
 
 class AppAvailabilityCalendar extends StatefulWidget {
   final DateTime? currentPickup;
@@ -58,6 +61,8 @@ class AppAvailabilityCalendar extends StatefulWidget {
 }
 
 class _AppAvailabilityCalendarState extends State<AppAvailabilityCalendar> {
+  late DateTime _firstDay;
+  late DateTime _lastDay;
   late DateTime _focusedDay;
   DateTime? _rangeStart;
   DateTime? _rangeEnd;
@@ -67,28 +72,165 @@ class _AppAvailabilityCalendarState extends State<AppAvailabilityCalendar> {
   final DeviceDetailRepository _repository = DeviceDetailRepository();
   bool _isLoading = false;
   String? _error;
+  final _hoursRepository = BranchWorkingHoursRepository();
+  BranchWorkingHours? _workingHours;
+  bool _hoursLoading = false;
+  String? _hoursError;
+  int _hoursRequest = 0;
 
   final Map<DateTime, String> _availabilityCache = {};
   final Set<String> _loadedMonths = {};
   final Set<String> _fetchingKeys = {};
+  int _availabilityGeneration = 0;
   int? _currentMonth;
   int? _currentYear;
 
   @override
   void initState() {
     super.initState();
-    _focusedDay = widget.currentPickup ?? DateTime.now();
-    _rangeStart = widget.currentPickup;
-    _rangeEnd = widget.currentReturn;
-    if (!widget.fixedPickup) {
-      if (widget.currentPickup != null) {
-        _pickupTime = TimeOfDay.fromDateTime(widget.currentPickup!);
-      }
-      if (widget.currentReturn != null) {
-        _returnTime = TimeOfDay.fromDateTime(widget.currentReturn!);
-      }
+    _syncCalendarDates(resetSelection: true);
+    _fetchMonthData(_focusedDay);
+    _loadWorkingHours();
+  }
+
+  @override
+  void didUpdateWidget(AppAvailabilityCalendar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _syncCalendarDates(
+      resetSelection:
+          oldWidget.currentPickup != widget.currentPickup ||
+          oldWidget.currentReturn != widget.currentReturn ||
+          oldWidget.fixedPickup != widget.fixedPickup,
+    );
+    if (oldWidget.branchId != widget.branchId ||
+        oldWidget.deviceId != widget.deviceId ||
+        oldWidget.quantity != widget.quantity ||
+        oldWidget.reservationId != widget.reservationId ||
+        oldWidget.fixedPickup != widget.fixedPickup) {
+      // Invalidate pending requests too, including an earlier A -> B -> A visit.
+      _availabilityGeneration++;
+      _availabilityCache.clear();
+      _loadedMonths.clear();
+      _fetchingKeys.clear();
+      _currentMonth = null;
+      _currentYear = null;
+      _isLoading = false;
+      _error = null;
+    }
+    if (oldWidget.branchId != widget.branchId ||
+        oldWidget.fixedPickup != widget.fixedPickup) {
+      _loadWorkingHours();
     }
     _fetchMonthData(_focusedDay);
+  }
+
+  bool _isWithinBounds(DateTime day) {
+    final date = DateUtils.dateOnly(day);
+    return !date.isBefore(_firstDay) && !date.isAfter(_lastDay);
+  }
+
+  DateTime _clampFocusedDay(DateTime day) {
+    final date = DateUtils.dateOnly(day);
+    if (date.isBefore(_firstDay)) return _firstDay;
+    if (date.isAfter(_lastDay)) return _lastDay;
+    return date;
+  }
+
+  void _syncCalendarDates({bool resetSelection = false}) {
+    final today = DateUtils.dateOnly(DateTime.now());
+    _firstDay = DateUtils.dateOnly(
+      widget.fixedPickup ? widget.currentPickup! : today,
+    );
+    _lastDay = DateUtils.addDaysToDate(
+      _firstDay,
+      widget.fixedPickup ? 365 : 180,
+    );
+    if (resetSelection) {
+      _rangeStart = widget.currentPickup;
+      _rangeEnd = widget.currentReturn;
+      _pickupTime =
+          !widget.fixedPickup && widget.currentPickup != null
+              ? TimeOfDay.fromDateTime(widget.currentPickup!)
+              : null;
+      _returnTime =
+          !widget.fixedPickup && widget.currentReturn != null
+              ? TimeOfDay.fromDateTime(widget.currentReturn!)
+              : null;
+      _focusedDay = widget.currentPickup ?? _firstDay;
+    }
+    // Moving the visible month must never choose replacement rental dates.
+    _focusedDay = _clampFocusedDay(_focusedDay);
+    final pickup = _dateWithTime(_rangeStart, _pickupTime);
+    final expiredPickup =
+        resetSelection &&
+        !widget.fixedPickup &&
+        pickup != null &&
+        !pickup.isAfter(RentalTimeFormatter.vietnamNow());
+    if (expiredPickup ||
+        (_rangeStart != null && !_isWithinBounds(_rangeStart!)) ||
+        (_rangeEnd != null && !_isWithinBounds(_rangeEnd!))) {
+      if (!widget.fixedPickup) _rangeStart = null;
+      _rangeEnd = null;
+    }
+  }
+
+  Future<void> _loadWorkingHours() async {
+    final request = ++_hoursRequest;
+    final branch = widget.branchId;
+    if (widget.fixedPickup || branch == null) {
+      _workingHours = null;
+      _hoursLoading = false;
+      _hoursError = null;
+      return;
+    }
+    setState(() {
+      _workingHours = null;
+      _hoursLoading = true;
+      _hoursError = null;
+    });
+    try {
+      final hours = await _hoursRepository.getWorkingHours(branch);
+      if (!mounted || request != _hoursRequest) return;
+      setState(() {
+        _workingHours = hours;
+        _hoursLoading = false;
+      });
+    } on BranchWorkingHoursFailure catch (error) {
+      if (!mounted || request != _hoursRequest) return;
+      setState(() {
+        _hoursError = error.message;
+        _hoursLoading = false;
+      });
+    }
+  }
+
+  String? get _pickupHoursError {
+    if (widget.fixedPickup ||
+        _rangeStart == null ||
+        _pickupTime == null ||
+        _hoursLoading ||
+        _workingHours == null) {
+      return null;
+    }
+    return _workingHours!.allowsPickup(_dateWithTime(_rangeStart, _pickupTime)!)
+        ? null
+        : pickupOutsideWorkingHoursMessage;
+  }
+
+  String? get _returnHoursError {
+    if (widget.fixedPickup ||
+        _rangeEnd == null ||
+        _returnTime == null ||
+        _hoursLoading) {
+      return null;
+    }
+    final hours = _workingHours;
+    if (hours == null) {
+      return _hoursError ?? 'Chưa xác định được giờ hoạt động của cửa hàng.';
+    }
+    return hours.allowsReturn(_dateWithTime(_rangeEnd, _returnTime)!)
+        ? null
+        : returnOutsideWorkingHoursMessage;
   }
 
   DateTime? _dateWithTime(DateTime? date, TimeOfDay? time) {
@@ -105,19 +247,43 @@ class _AppAvailabilityCalendarState extends State<AppAvailabilityCalendar> {
   }
 
   Future<void> _selectTime({required bool pickup}) async {
-    final selected = await showTimePicker(
-      context: context,
-      initialTime: (pickup ? _pickupTime : _returnTime) ?? TimeOfDay.now(),
-      initialEntryMode: TimePickerEntryMode.input,
-      helpText: pickup ? 'Chọn giờ nhận' : 'Chọn giờ trả',
-      confirmText: 'Xác nhận',
-      cancelText: 'Hủy',
-      builder:
-          (context, child) => MediaQuery(
-            data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
-            child: child!,
-          ),
-    );
+    if (!pickup &&
+        (_hoursLoading || _workingHours == null || _rangeEnd == null)) {
+      return;
+    }
+    final allowed =
+        pickup ? const <int>[] : _workingHours!.returnMinutesOn(_rangeEnd!);
+    if (!pickup && allowed.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text(returnOutsideWorkingHoursMessage)),
+      );
+      return;
+    }
+    final selection =
+        !pickup
+            ? showBranchReturnTimePicker(
+              context,
+              allowedMinutes: allowed,
+              workingHoursLabel: _workingHours!.labelOn(_rangeEnd!),
+              current: _returnTime,
+            )
+            : showTimePicker(
+              context: context,
+              initialTime:
+                  (pickup ? _pickupTime : _returnTime) ?? TimeOfDay.now(),
+              initialEntryMode: TimePickerEntryMode.input,
+              helpText: pickup ? 'Chọn giờ nhận' : 'Chọn giờ trả',
+              confirmText: 'Xác nhận',
+              cancelText: 'Hủy',
+              builder:
+                  (context, child) => MediaQuery(
+                    data: MediaQuery.of(
+                      context,
+                    ).copyWith(alwaysUse24HourFormat: true),
+                    child: child!,
+                  ),
+            );
+    final selected = await selection;
     if (!mounted || selected == null) return;
     setState(() {
       if (pickup) {
@@ -138,7 +304,13 @@ class _AppAvailabilityCalendarState extends State<AppAvailabilityCalendar> {
     return Expanded(
       child: OutlinedButton.icon(
         key: ValueKey(pickup ? 'rental-pickup-time' : 'rental-return-time'),
-        onPressed: () => _selectTime(pickup: pickup),
+        onPressed:
+            pickup ||
+                    (!_hoursLoading &&
+                        _workingHours != null &&
+                        _rangeEnd != null)
+                ? () => _selectTime(pickup: pickup)
+                : null,
         icon: const Icon(Icons.access_time, size: 18),
         label: Padding(
           padding: const EdgeInsets.symmetric(vertical: 8),
@@ -152,7 +324,7 @@ class _AppAvailabilityCalendarState extends State<AppAvailabilityCalendar> {
   }
 
   String _getCacheKey(int year, int month) {
-    return '${widget.branchId}_${widget.deviceId}_${widget.quantity}_${widget.reservationId}_$year-$month';
+    return '${_availabilityGeneration}_${widget.branchId}_${widget.deviceId}_${widget.quantity}_${widget.reservationId}_$year-$month';
   }
 
   Future<void> _fetchMonthData(DateTime date, {bool isFocused = true}) async {
@@ -199,7 +371,7 @@ class _AppAvailabilityCalendarState extends State<AppAvailabilityCalendar> {
         maGiuCho: widget.reservationId,
       );
 
-      if (!mounted) return;
+      if (!mounted || cacheKey != _getCacheKey(targetYear, targetMonth)) return;
 
       setState(() {
         if (isFocused &&
@@ -215,7 +387,7 @@ class _AppAvailabilityCalendarState extends State<AppAvailabilityCalendar> {
         }
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || cacheKey != _getCacheKey(targetYear, targetMonth)) return;
       if (isFocused &&
           _currentMonth == targetMonth &&
           _currentYear == targetYear) {
@@ -246,7 +418,7 @@ class _AppAvailabilityCalendarState extends State<AppAvailabilityCalendar> {
     if (widget.fixedPickup) {
       if (_isDayDisabled(selectedDay)) return;
       setState(() {
-        _focusedDay = focusedDay;
+        _focusedDay = _clampFocusedDay(focusedDay);
         _rangeEnd = DateTime(
           selectedDay.year,
           selectedDay.month,
@@ -257,7 +429,7 @@ class _AppAvailabilityCalendarState extends State<AppAvailabilityCalendar> {
     }
     if (!isSameDay(_focusedDay, focusedDay)) {
       setState(() {
-        _focusedDay = focusedDay;
+        _focusedDay = _clampFocusedDay(focusedDay);
       });
     }
 
@@ -288,14 +460,10 @@ class _AppAvailabilityCalendarState extends State<AppAvailabilityCalendar> {
 
   bool _isDayDisabled(DateTime day) {
     final normalized = DateTime(day.year, day.month, day.day);
+    if (!_isWithinBounds(normalized)) return true;
     if (widget.fixedPickup) {
       final fixed = widget.currentPickup!;
       return !normalized.isAfter(DateTime(fixed.year, fixed.month, fixed.day));
-    }
-    if (normalized.isBefore(
-      DateTime(DateTime.now().year, DateTime.now().month, DateTime.now().day),
-    )) {
-      return true;
     }
     if (_isLoading || _error != null) return true;
     if (!_availabilityCache.containsKey(normalized)) return true;
@@ -307,6 +475,9 @@ class _AppAvailabilityCalendarState extends State<AppAvailabilityCalendar> {
 
   bool _isRangeValid() {
     if (_rangeStart == null || _rangeEnd == null) return false;
+    if (!_isWithinBounds(_rangeStart!) || !_isWithinBounds(_rangeEnd!)) {
+      return false;
+    }
     if (widget.fixedPickup) return !_isDayDisabled(_rangeEnd!);
     if (RentalTimeFormatter.periodError(
           _dateWithTime(_rangeStart, _pickupTime),
@@ -316,6 +487,12 @@ class _AppAvailabilityCalendarState extends State<AppAvailabilityCalendar> {
       return false;
     }
     if (!_isTimeRangeValid) return false;
+    if (_hoursLoading ||
+        _hoursError != null ||
+        _workingHours == null ||
+        _returnHoursError != null) {
+      return false;
+    }
     if (_isLoading || _error != null) return false;
 
     // Check all days from start to end inclusive
@@ -351,6 +528,14 @@ class _AppAvailabilityCalendarState extends State<AppAvailabilityCalendar> {
 
   @override
   Widget build(BuildContext context) {
+    final previousFocus = _focusedDay;
+    _syncCalendarDates();
+    if (previousFocus.year != _focusedDay.year ||
+        previousFocus.month != _focusedDay.month) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _fetchMonthData(_focusedDay);
+      });
+    }
     return Container(
       decoration: BoxDecoration(
         color: Theme.of(context).colorScheme.surface,
@@ -431,16 +616,8 @@ class _AppAvailabilityCalendarState extends State<AppAvailabilityCalendar> {
                     calendarStyle: const CalendarStyle(
                       outsideDaysVisible: false,
                     ),
-                    firstDay:
-                        widget.fixedPickup
-                            ? widget.currentPickup!
-                            : DateTime.now(),
-                    lastDay:
-                        widget.fixedPickup
-                            ? widget.currentPickup!.add(
-                              const Duration(days: 365),
-                            )
-                            : DateTime.now().add(const Duration(days: 180)),
+                    firstDay: _firstDay,
+                    lastDay: _lastDay,
                     focusedDay: _focusedDay,
                     rangeStartDay: _rangeStart,
                     rangeEndDay: _rangeEnd,
@@ -462,15 +639,15 @@ class _AppAvailabilityCalendarState extends State<AppAvailabilityCalendar> {
                         if (start != null && _isDayDisabled(start)) return;
                         _rangeStart = start;
                         _rangeEnd = end;
-                        _focusedDay = focusedDay;
+                        _focusedDay = _clampFocusedDay(focusedDay);
                       });
                       if (start != null && end != null) {
                         _fetchMissingMonthsForRange(start, end);
                       }
                     },
                     onPageChanged: (focusedDay) {
-                      _focusedDay = focusedDay;
-                      _fetchMonthData(focusedDay);
+                      _focusedDay = _clampFocusedDay(focusedDay);
+                      _fetchMonthData(_focusedDay);
                     },
                     calendarBuilders: CalendarBuilders(
                       markerBuilder: (context, day, events) {
@@ -551,6 +728,42 @@ class _AppAvailabilityCalendarState extends State<AppAvailabilityCalendar> {
                     _timeButton(pickup: false),
                   ],
                 ),
+                if (_pickupHoursError != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: AppText(
+                      _pickupHoursError!,
+                      key: const ValueKey('rental-pickup-hours-error'),
+                      fontSize: 12,
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                const SizedBox(height: 8),
+                if (_hoursLoading)
+                  const AppText(
+                    'Đang tải giờ hoạt động của cửa hàng...',
+                    fontSize: 12,
+                  )
+                else if (_hoursError != null)
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      AppText(
+                        _hoursError!,
+                        fontSize: 12,
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                      TextButton(
+                        onPressed: _loadWorkingHours,
+                        child: const Text('Tải lại giờ hoạt động'),
+                      ),
+                    ],
+                  )
+                else if (_workingHours != null && _rangeEnd != null)
+                  AppText(
+                    'Giờ hoạt động ngày trả: ${_workingHours!.labelOn(_rangeEnd!)}',
+                    fontSize: 12,
+                  ),
               ],
 
               const SizedBox(height: 12),
@@ -617,6 +830,8 @@ class _AppAvailabilityCalendarState extends State<AppAvailabilityCalendar> {
               if (_rangeStart != null &&
                   _rangeEnd != null &&
                   (widget.fixedPickup || _hasBothTimes) &&
+                  (widget.fixedPickup ||
+                      (!_hoursLoading && _hoursError == null)) &&
                   !_isRangeValid())
                 Container(
                   margin: const EdgeInsets.only(bottom: 16),
@@ -637,6 +852,8 @@ class _AppAvailabilityCalendarState extends State<AppAvailabilityCalendar> {
                         child: AppText(
                           !widget.fixedPickup && !_isTimeRangeValid
                               ? 'Giờ trả phải sau giờ nhận.'
+                              : !widget.fixedPickup && _returnHoursError != null
+                              ? _returnHoursError!
                               : (!widget.fixedPickup
                                       ? RentalTimeFormatter.periodError(
                                         _dateWithTime(_rangeStart, _pickupTime),
@@ -667,6 +884,7 @@ class _AppAvailabilityCalendarState extends State<AppAvailabilityCalendar> {
                       onPressed:
                           (_rangeStart != null &&
                                   _rangeEnd != null &&
+                                  _pickupHoursError == null &&
                                   _isRangeValid())
                               ? () {
                                 Navigator.of(context).pop({

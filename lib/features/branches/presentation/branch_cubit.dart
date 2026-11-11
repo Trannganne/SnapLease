@@ -12,6 +12,7 @@ class BranchState {
   final GeoCoordinates? location;
   final bool loading, locating, focusLocation, geocoding;
   final String? error, locationError;
+  final Map<String, GeocodeStatus> geocodingFailures;
   const BranchState({
     this.branches = const [],
     this.selectedId,
@@ -22,7 +23,25 @@ class BranchState {
     this.geocoding = false,
     this.error,
     this.locationError,
+    this.geocodingFailures = const {},
   });
+
+  String? get geocodingError {
+    final failures = geocodingFailures.values;
+    if (failures.contains(GeocodeStatus.unauthorized)) {
+      return 'Dịch vụ xác định vị trí chưa được cấp quyền. Địa chỉ chi nhánh vẫn xem được.';
+    }
+    if (failures.contains(GeocodeStatus.failed)) {
+      return 'Chưa xác định được vị trí do lỗi kết nối hoặc phản hồi dịch vụ. Địa chỉ chi nhánh vẫn xem được.';
+    }
+    if (failures.contains(GeocodeStatus.unreliable)) {
+      return 'Một số địa chỉ chưa có kết quả vị trí đủ tin cậy để hiển thị trên bản đồ.';
+    }
+    if (failures.contains(GeocodeStatus.notFound)) {
+      return 'Chưa tìm thấy vị trí cho một số địa chỉ chi nhánh trên bản đồ.';
+    }
+    return null;
+  }
 
   Branch? get selected {
     for (final branch in branches) {
@@ -81,6 +100,19 @@ class BranchCubit extends Cubit<BranchState> {
       final branches = await repository.getBranches();
       if (isClosed || generation != _loadGeneration) return;
       final loaded = List<Branch>.unmodifiable(branches);
+      BranchMapDiagnostics.record({
+        'event': 'backendBranches',
+        'branchCount': loaded.length,
+        'hasGeocoder': geocoder != null,
+        'branches': [
+          for (final branch in loaded)
+            {
+              'branchId': BranchMapDiagnostics.branchId(branch.id),
+              'hasAddress': branch.address?.trim().isNotEmpty ?? false,
+              'backendCoordinatesValid': branch.coordinates?.isValid ?? false,
+            },
+        ],
+      });
       final needsGeocoding = geocoder != null && loaded.any(_needsGeocoding);
       emit(
         BranchState(
@@ -113,6 +145,7 @@ class BranchCubit extends Cubit<BranchState> {
         selectedId: id,
         location: state.location,
         geocoding: state.geocoding,
+        geocodingFailures: state.geocodingFailures,
       ),
     );
   }
@@ -127,6 +160,7 @@ class BranchCubit extends Cubit<BranchState> {
         selectedId: state.selectedId,
         location: state.location,
         geocoding: state.geocoding,
+        geocodingFailures: state.geocodingFailures,
         locating: true,
       ),
     );
@@ -166,6 +200,7 @@ class BranchCubit extends Cubit<BranchState> {
           location: position,
           focusLocation: !nearest,
           geocoding: state.geocoding,
+          geocodingFailures: state.geocodingFailures,
           locationError: error,
         ),
       );
@@ -177,6 +212,7 @@ class BranchCubit extends Cubit<BranchState> {
             selectedId: state.selectedId,
             location: state.location,
             geocoding: state.geocoding,
+            geocodingFailures: state.geocodingFailures,
             locationError:
                 error is LocationFailure
                     ? error.message
@@ -191,7 +227,11 @@ class BranchCubit extends Cubit<BranchState> {
       branch.coordinates == null &&
       (branch.address?.trim().isNotEmpty ?? false);
 
-  BranchState _next({List<Branch>? branches, bool? geocoding}) => BranchState(
+  BranchState _next({
+    List<Branch>? branches,
+    bool? geocoding,
+    Map<String, GeocodeStatus>? geocodingFailures,
+  }) => BranchState(
     branches: branches ?? state.branches,
     selectedId: state.selectedId,
     location: state.location,
@@ -201,6 +241,7 @@ class BranchCubit extends Cubit<BranchState> {
     geocoding: geocoding ?? state.geocoding,
     error: state.error,
     locationError: state.locationError,
+    geocodingFailures: geocodingFailures ?? state.geocodingFailures,
   );
 
   // Temporary Geocoding: results only live in the current state (session).
@@ -222,13 +263,25 @@ class BranchCubit extends Cubit<BranchState> {
       if (branch == null || !_needsGeocoding(branch)) continue;
       GeocodeResult result;
       try {
-        result = await service.geocode(branch.address!);
+        result = await service.geocode(branch.address!, branchId: id);
       } catch (_) {
         result = const GeocodeResult(GeocodeStatus.failed);
       }
       if (isClosed || generation != _loadGeneration) return;
       final found = result.coordinates;
-      if (found != null && found.isValid && !_overlaps(found, id)) {
+      BranchMapDiagnostics.record({
+        'event': 'geocodeResult',
+        'branchId': BranchMapDiagnostics.branchId(id),
+        'status': result.status.name,
+        'hasValidCoordinates': found?.isValid ?? false,
+        'approximate': result.isApproximate,
+        'overlapsAnotherBranch':
+            found != null && found.isValid && _overlaps(found, id),
+      });
+      if (result.status == GeocodeStatus.found &&
+          found != null &&
+          found.isValid &&
+          !_overlaps(found, id)) {
         emit(
           _next(
             branches: List.unmodifiable([
@@ -240,6 +293,18 @@ class BranchCubit extends Cubit<BranchState> {
                     )
                     : b,
             ]),
+          ),
+        );
+      } else {
+        emit(
+          _next(
+            geocodingFailures: Map.unmodifiable({
+              ...state.geocodingFailures,
+              id:
+                  result.status == GeocodeStatus.found
+                      ? GeocodeStatus.unreliable
+                      : result.status,
+            }),
           ),
         );
       }

@@ -203,10 +203,11 @@ class _BranchMapPanel extends StatelessWidget {
               ),
             )
           else if (valid.isEmpty && !state.loading && state.error == null)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: AppSizes.spacingS),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: AppSizes.spacingS),
               child: AppText(
-                'Bản đồ đang hoạt động. Chưa xác định được vị trí chi nhánh trên bản đồ; bạn vẫn xem được địa chỉ chi tiết bên dưới.',
+                state.geocodingError ??
+                    'Chưa xác định được vị trí chi nhánh trên bản đồ; bạn vẫn xem được địa chỉ chi tiết bên dưới.',
                 fontSize: 12,
               ),
             ),
@@ -214,8 +215,14 @@ class _BranchMapPanel extends StatelessWidget {
             if (!state.geocoding &&
                 valid.isNotEmpty &&
                 valid.length < state.branches.length)
+              AppText(
+                state.geocodingError ??
+                    'Một số chi nhánh chưa xác định được vị trí đáng tin cậy trên bản đồ; địa chỉ vẫn hiển thị trong danh sách.',
+                fontSize: 12,
+              ),
+            if (valid.any((branch) => branch.isApproximate))
               const AppText(
-                'Một số chi nhánh chưa xác định được vị trí đáng tin cậy trên bản đồ; địa chỉ vẫn hiển thị trong danh sách.',
+                'Vị trí ước lượng theo tên đường – chưa xác minh số nhà; không dùng để chỉ đường chính xác hoặc tìm chi nhánh gần nhất.',
                 fontSize: 12,
               ),
             if (state.selected case final Branch selected)
@@ -455,6 +462,11 @@ class _NativeBranchMapState extends State<_NativeBranchMap> {
                   .cancel;
         }
         final manager = _markers!;
+        BranchMapDiagnostics.record({
+          'event': 'annotationSync',
+          'inputBranchCount': widget.branches.length,
+          'mapLoaded': _ready,
+        });
         await manager.deleteAll();
         if (!mounted || epoch != _epoch) return;
         _ids.clear();
@@ -478,6 +490,11 @@ class _NativeBranchMapState extends State<_NativeBranchMap> {
           );
           if (!mounted || epoch != _epoch) return;
           _ids[annotation.id] = branch.id;
+          BranchMapDiagnostics.record({
+            'event': 'annotationCreated',
+            'branchId': BranchMapDiagnostics.branchId(branch.id),
+            'approximate': branch.isApproximate,
+          });
         }
         if (widget.location != null) {
           await manager.create(
@@ -494,6 +511,10 @@ class _NativeBranchMapState extends State<_NativeBranchMap> {
         await map.setCamera(
           mb.CameraOptions(center: _point(_center), zoom: 12),
         );
+        BranchMapDiagnostics.record({
+          'event': 'annotationSyncComplete',
+          'branchAnnotationCount': _ids.length,
+        });
         // SDK logo/attribution remain visible at their default positions; no overlay covers them.
       } catch (_) {
         if (mounted && epoch == _epoch) _fail();

@@ -17,6 +17,7 @@ import '../../cart/bloc/cart_state.dart';
 import 'widgets/device_detail_widgets.dart';
 import '../../../core/widgets/snap_loading_view.dart';
 import '../../../core/widgets/retro_camera_loader.dart';
+import '../../identity_verification/presentation/rental_identity_notice.dart';
 
 class DeviceDetailPage extends StatelessWidget {
   final String deviceId;
@@ -44,6 +45,19 @@ class DeviceDetailView extends StatelessWidget {
   final bool reviewMode;
 
   const DeviceDetailView({super.key, this.reviewMode = false});
+
+  Future<void> _continueRental(BuildContext context) async {
+    final bloc = context.read<RentalBloc>();
+    if (bloc.state.isCreatingReservation || bloc.state.isChecking) return;
+    if (bloc.state.maGiuCho == null) {
+      bloc.add(const CreateReservation());
+      return;
+    }
+    final valid = await bloc.validateHeldReturnTime();
+    if (context.mounted && valid && bloc.state.maGiuCho != null) {
+      context.push('/rental-confirmation');
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -158,9 +172,21 @@ class DeviceDetailView extends StatelessWidget {
                 (previous, current) =>
                     previous.isCreatingReservation !=
                         current.isCreatingReservation ||
-                    (previous.maGiuCho == null && current.maGiuCho != null) ||
+                    (previous.reservationError != current.reservationError &&
+                        current.reservationError != null) ||
+                    (previous.identityCheck != current.identityCheck &&
+                        current.identityCheck != null) ||
                     (previous.contractId == null && current.contractId != null),
-            listener: (context, rentalState) {
+            listener: (context, rentalState) async {
+              if (ModalRoute.of(context)?.isCurrent == false) return;
+              if (rentalState.identityCheck != null) {
+                final ready = await showRentalIdentityNotice(
+                  context,
+                  rentalState.identityCheck!,
+                );
+                if (ready && context.mounted) await _continueRental(context);
+                return;
+              }
               if (rentalState.contractId != null) {
                 context.push('/contract/${rentalState.contractId}');
                 return;
@@ -173,12 +199,10 @@ class DeviceDetailView extends StatelessWidget {
                       backgroundColor: Theme.of(context).colorScheme.error,
                     ),
                   );
-                } else if (rentalState.maGiuCho != null) {
-                  if (rentalState.daXacNhanThongTin) {
-                    context.push('/rental-confirmation');
-                  } else {
-                    context.push('/identity-verification');
-                  }
+                } else if (rentalState.maGiuCho != null &&
+                    !rentalState.isChecking &&
+                    !rentalState.isSyncingReservation) {
+                  context.push('/rental-confirmation');
                 }
               }
             },
@@ -213,12 +237,6 @@ class DeviceDetailView extends StatelessWidget {
                               availableQuantity: detail.availableQuantity,
                             ),
                             const SizedBox(height: 24),
-                            RentalPeriodCard(detail: detail),
-                            const SizedBox(height: 24),
-                            RentalInfoCard(detail: detail),
-                            const SizedBox(height: 24),
-                            DescriptionSection(description: detail.description),
-                            const SizedBox(height: 24),
                             BranchAvailabilitySection(
                               branches: detail.branches,
                               selectedBranchId: rentalState.branchId,
@@ -229,6 +247,12 @@ class DeviceDetailView extends StatelessWidget {
                                         UpdateRentalBranch(id),
                                       ),
                             ),
+                            const SizedBox(height: 24),
+                            RentalPeriodCard(detail: detail),
+                            const SizedBox(height: 24),
+                            RentalInfoCard(detail: detail),
+                            const SizedBox(height: 24),
+                            DescriptionSection(description: detail.description),
                             const SizedBox(height: 24),
                             ReviewSection(
                               reviews: detail.reviews,
@@ -266,24 +290,7 @@ class DeviceDetailView extends StatelessWidget {
                             (rentalState.isValidToRent ||
                                     (AppConfig.enableDemoMode &&
                                         rentalState.isValidForDemo))
-                                ? () {
-                                  if (rentalState.isCreatingReservation) return;
-                                  if (AppConfig.enableDemoMode) {
-                                    context.push('/identity-verification');
-                                  } else {
-                                    if (rentalState.maGiuCho != null) {
-                                      if (rentalState.daXacNhanThongTin) {
-                                        context.push('/rental-confirmation');
-                                      } else {
-                                        context.push('/identity-verification');
-                                      }
-                                    } else {
-                                      context.read<RentalBloc>().add(
-                                        const CreateReservation(),
-                                      );
-                                    }
-                                  }
-                                }
+                                ? () => _continueRental(context)
                                 : null,
                       ),
                   ],

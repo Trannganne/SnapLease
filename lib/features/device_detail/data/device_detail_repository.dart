@@ -7,11 +7,20 @@ import '../../../core/network/api_client.dart';
 import '../../../core/storage/token_storage.dart';
 import '../../../core/formatters/rental_time_formatter.dart';
 import '../../../domain/entities/device_detail.dart';
+import '../../branches/data/branch_working_hours_repository.dart';
 
 class DeviceDetailRepository {
   final Dio _dio;
 
   DeviceDetailRepository({Dio? dio}) : _dio = dio ?? ApiClient.instance;
+
+  Future<void> validateExpectedReturnTime(
+    String branchId,
+    DateTime returnDate, {
+    DateTime? pickupDate,
+  }) => BranchWorkingHoursRepository(
+    dio: _dio,
+  ).validateReturnTime(branchId, returnDate, pickupDate: pickupDate);
 
   RentalRequestFailure _failure(DioException error, String fallback) {
     final body = error.response?.data;
@@ -242,7 +251,11 @@ class DeviceDetailRepository {
           'ngayKetThuc': _formatDateLocal(ngayKetThuc),
         },
       );
-      return response.data as Map<String, dynamic>;
+      return {
+        ...Map<String, dynamic>.from(response.data as Map),
+        // This endpoint deliberately quotes catalog prices only.
+        'catalogOnly': true,
+      };
     } on DioException catch (e) {
       debugPrint(
         'DioException in getPriceQuote: ${e.response?.statusCode} - ${e.response?.data}',
@@ -299,6 +312,17 @@ class DeviceDetailRepository {
       );
     }
     final key = previous?['key'] as String? ?? idempotencyKey;
+    if (previous == null) {
+      // A previous uncertain attempt keeps its existing reconciliation path.
+      await validateExpectedReturnTime(
+        maCuaHang,
+        ngayKetThuc,
+        pickupDate: ngayBatDau,
+      );
+      if (TokenStorage.isChanging || token != await TokenStorage.getToken()) {
+        throw const RentalRequestFailure('Phiên đăng nhập đã thay đổi.');
+      }
+    }
     await prefs.setString(
       markerKey,
       jsonEncode({'key': key, 'payload': payload}),
@@ -345,6 +369,11 @@ class DeviceDetailRepository {
     required DateTime ngayBatDau,
     required DateTime ngayKetThuc,
   }) async {
+    await validateExpectedReturnTime(
+      maCuaHang,
+      ngayKetThuc,
+      pickupDate: ngayBatDau,
+    );
     try {
       final response = await _dio.put(
         '/api/giu-cho/$maGiuCho',
@@ -416,6 +445,17 @@ class DeviceDetailRepository {
       if (e.response?.statusCode == 404) return null;
       throw Exception('Lỗi khi tải thông tin hợp đồng.');
     }
+  }
+
+  Future<Map<String, dynamic>> getContractPrice(String contractId) async {
+    final response = await _dio.get('/api/hop-dong/$contractId');
+    final data = response.data as Map;
+    // Keep customer/profile data outside rental price reconciliation.
+    return {
+      'maHopDong': data['maHopDong'],
+      'tongTien': data['tongTien'],
+      'tongTienCoc': data['tongTienCoc'],
+    };
   }
 
   Future<void> cancelContract(String maHopDong) async {

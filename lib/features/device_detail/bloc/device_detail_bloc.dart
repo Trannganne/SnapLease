@@ -1,3 +1,4 @@
+import 'package:rentcam/core/network/customer_error_message.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../data/device_detail_repository.dart';
 import 'device_detail_event.dart';
@@ -23,7 +24,7 @@ class DeviceDetailBloc extends Bloc<DeviceDetailEvent, DeviceDetailState> {
       emit(
         state.copyWith(
           status: DeviceDetailStatus.error,
-          errorMessage: e.toString(),
+          errorMessage: customerErrorMessage(e),
         ),
       );
     }
