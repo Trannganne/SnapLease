@@ -26,13 +26,16 @@ class AccountPage extends StatefulWidget {
 class _AccountPageState extends State<AccountPage>
     with RouteAware, WidgetsBindingObserver {
   late final AccountCubit _account;
+  late final bool _ownsAccount;
   ModalRoute<dynamic>? _route;
   @override
   void initState() {
     super.initState();
-    _account = widget.account ?? AccountCubit();
+    final sharedAccount = widget.account ?? context.read<AccountCubit?>();
+    _ownsAccount = sharedAccount == null;
+    _account = sharedAccount ?? AccountCubit();
     WidgetsBinding.instance.addObserver(this);
-    _account.load();
+    if (_ownsAccount) _account.load();
   }
 
   @override
@@ -57,7 +60,7 @@ class _AccountPageState extends State<AccountPage>
   void dispose() {
     appRouteObserver.unsubscribe(this);
     WidgetsBinding.instance.removeObserver(this);
-    _account.close();
+    if (_ownsAccount) _account.close();
     super.dispose();
   }
 
@@ -136,6 +139,7 @@ class _AccountPageState extends State<AccountPage>
                         Icons.receipt_long,
                         'Đơn thuê của tôi',
                         'Xem hợp đồng & lịch nhận trả thiết bị',
+                        () => context.push(AppRouter.rentalJournal),
                       ),
                       _buildMenuItem(
                         context,
@@ -188,6 +192,8 @@ class _AccountPageState extends State<AccountPage>
                         context,
                         Icons.security_outlined,
                         'Bảo mật & Mật khẩu',
+                        null,
+                        () => context.push(AppRouter.changePassword),
                       ),
                     ]),
                     const SizedBox(height: 24),
@@ -197,6 +203,8 @@ class _AccountPageState extends State<AccountPage>
                         context,
                         Icons.headset_mic_outlined,
                         'Hỗ trợ kỹ thuật 24/7',
+                        null,
+                        () => context.push(AppRouter.supportCenter),
                       ),
                       _buildMenuItem(
                         context,

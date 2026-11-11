@@ -1,12 +1,109 @@
 import 'package:dio/dio.dart';
 import 'dart:io' show HttpDate;
 import '../../../core/network/api_client.dart';
+import '../../../core/network/customer_error_message.dart';
 import '../../../core/storage/token_storage.dart';
 
 class AuthRepository {
   final Dio _dio;
 
   AuthRepository({Dio? dio}) : _dio = dio ?? ApiClient.instance;
+
+  Future<ContactUpdateResult> updateContact({
+    required String email,
+    required String soDienThoai,
+    required String sessionToken,
+  }) async {
+    try {
+      final response = await _dio.put(
+        '/api/auth/lien-he',
+        data: {'email': email.trim(), 'soDienThoai': soDienThoai.trim()},
+        options: Options(
+          headers: {'Authorization': 'Bearer $sessionToken'},
+          extra: {ApiClient.boundSession: true},
+        ),
+      );
+      final data = response.data;
+      if (response.statusCode != 200 ||
+          data is! Map ||
+          data['email'] is! String ||
+          data['soDienThoai'] is! String ||
+          data['emailDaXacMinh'] is! bool ||
+          data['yeuCauDangNhapLai'] is! bool) {
+        throw const ContactUpdateFailure(
+          message:
+              'Chưa xác nhận được kết quả. Vui lòng mở lại hồ sơ để kiểm tra.',
+        );
+      }
+      return ContactUpdateResult(
+        email: data['email'] as String,
+        soDienThoai: data['soDienThoai'] as String,
+        emailDaXacMinh: data['emailDaXacMinh'] as bool,
+        yeuCauDangNhapLai: data['yeuCauDangNhapLai'] as bool,
+      );
+    } on DioException catch (error) {
+      final data = error.response?.data;
+      final code = data is Map ? data['code'] : null;
+      final status = error.response?.statusCode;
+      throw ContactUpdateFailure(
+        code: (status == 400 || status == 409) && code is String ? code : null,
+        message: customerErrorMessage(
+          error,
+          fallback: 'Không thể cập nhật thông tin liên hệ. Vui lòng thử lại.',
+        ),
+      );
+    }
+  }
+
+  Future<void> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    final generation = TokenStorage.generation;
+    final token = await TokenStorage.getToken();
+    if (token == null ||
+        TokenStorage.isChanging ||
+        generation != TokenStorage.generation) {
+      throw const ChangePasswordFailure(authenticationRequired: true);
+    }
+    try {
+      final response = await _dio.put(
+        '/api/auth/doi-mat-khau',
+        data: {'matKhauCu': currentPassword, 'matKhauMoi': newPassword},
+        options: Options(
+          headers: {'Authorization': 'Bearer $token'},
+          extra: {ApiClient.boundSession: true},
+        ),
+      );
+      if (response.statusCode != 204) {
+        throw const ChangePasswordFailure(
+          message:
+              'Chưa xác nhận được kết quả đổi mật khẩu. Vui lòng đăng nhập lại để kiểm tra.',
+        );
+      }
+    } on DioException catch (error) {
+      final status = error.response?.statusCode;
+      if (status == 401) {
+        throw const ChangePasswordFailure(authenticationRequired: true);
+      }
+      final data = error.response?.data;
+      final message = data is Map ? data['loi'] : null;
+      if (status == 400 && message is String && message.isNotEmpty) {
+        throw ChangePasswordFailure(
+          message: customerErrorMessage(message),
+          currentPasswordError: message.contains('Mật khẩu hiện tại'),
+        );
+      }
+      throw ChangePasswordFailure(
+        message:
+            error.response == null
+                ? 'Không thể kết nối đến máy chủ. Vui lòng kiểm tra mạng. Nếu yêu cầu đã được gửi, hãy đăng nhập lại để kiểm tra kết quả.'
+                : status == 429
+                ? 'Thao tác quá nhanh. Vui lòng chờ rồi thử lại.'
+                : 'Không thể đổi mật khẩu lúc này. Vui lòng thử lại sau.',
+      );
+    }
+  }
 
   Future<void> requestEmailVerification() async {
     final generation = TokenStorage.generation;
@@ -144,6 +241,8 @@ class AuthRepository {
       final response = await _dio.post(
         '/api/auth/login',
         data: {'tenDangNhap': username, 'matKhau': password},
+        // A rejected login must not invalidate an unrelated existing session.
+        options: Options(extra: {ApiClient.boundSession: true}),
       );
 
       return response.data as Map<String, dynamic>;
@@ -157,16 +256,9 @@ class AuthRepository {
           throw Exception('Sai mật khẩu hoặc tài khoản không tồn tại.');
         }
       }
-      if (e.type == DioExceptionType.connectionTimeout ||
-          e.type == DioExceptionType.receiveTimeout ||
-          e.type == DioExceptionType.connectionError) {
-        throw Exception(
-          'Không thể kết nối đến máy chủ. Vui lòng kiểm tra mạng.',
-        );
-      }
-      throw Exception('Đã xảy ra lỗi hệ thống, vui lòng thử lại.');
+      throw Exception(customerErrorMessage(e));
     } catch (e) {
-      throw Exception('Lỗi không xác định: $e');
+      throw Exception(customerErrorMessage(e));
     }
   }
 
@@ -196,18 +288,43 @@ class AuthRepository {
           );
         }
       }
-      if (e.type == DioExceptionType.connectionTimeout ||
-          e.type == DioExceptionType.receiveTimeout ||
-          e.type == DioExceptionType.connectionError) {
-        throw Exception(
-          'Không thể kết nối đến máy chủ. Vui lòng kiểm tra mạng.',
-        );
-      }
-      throw Exception('Đã xảy ra lỗi hệ thống, vui lòng thử lại.');
+      throw Exception(customerErrorMessage(e));
     } catch (e) {
-      throw Exception('Lỗi không xác định: $e');
+      throw Exception(customerErrorMessage(e));
     }
   }
+}
+
+class ContactUpdateResult {
+  final String email, soDienThoai;
+  final bool emailDaXacMinh, yeuCauDangNhapLai;
+  const ContactUpdateResult({
+    required this.email,
+    required this.soDienThoai,
+    required this.emailDaXacMinh,
+    required this.yeuCauDangNhapLai,
+  });
+}
+
+class ContactUpdateFailure implements Exception {
+  final String? code;
+  final String message;
+  const ContactUpdateFailure({this.code, required this.message});
+  @override
+  String toString() => 'ContactUpdateFailure';
+}
+
+class ChangePasswordFailure implements Exception {
+  final String? message;
+  final bool authenticationRequired;
+  final bool currentPasswordError;
+  const ChangePasswordFailure({
+    this.message,
+    this.authenticationRequired = false,
+    this.currentPasswordError = false,
+  });
+  @override
+  String toString() => 'ChangePasswordFailure';
 }
 
 enum RecoveryFailureKind {

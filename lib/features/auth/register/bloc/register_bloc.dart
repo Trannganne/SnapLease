@@ -1,3 +1,4 @@
+import 'package:rentcam/core/network/customer_error_message.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../data/auth_repository.dart';
 import '../../shared/auth_validation.dart';
@@ -79,7 +80,7 @@ class RegisterBloc extends Bloc<RegisterEvent, RegisterState> {
       );
       emit(state.copyWith(status: RegisterStatus.success));
     } catch (e) {
-      final message = e.toString().replaceFirst('Exception: ', '');
+      final message = customerErrorMessage(e);
 
       // We can map the message to the termsError for general display since the backend returns a single "loi" string,
       // or we can just pass it to one of the fields. Let's use termsError as a general error displaying snakbar

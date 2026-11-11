@@ -10,9 +10,14 @@ abstract class LoginEvent extends Equatable {
 class LoginSubmitted extends LoginEvent {
   final String emailOrPhone;
   final String password;
+  final bool rememberMe;
 
-  const LoginSubmitted({required this.emailOrPhone, required this.password});
+  const LoginSubmitted({
+    required this.emailOrPhone,
+    required this.password,
+    this.rememberMe = false,
+  });
 
   @override
-  List<Object?> get props => [emailOrPhone, password];
+  List<Object?> get props => [emailOrPhone, password, rememberMe];
 }

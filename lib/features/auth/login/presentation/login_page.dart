@@ -169,6 +169,7 @@ class _LoginViewState extends State<LoginView> {
                             LoginSubmitted(
                               emailOrPhone: _emailController.text,
                               password: _passwordController.text,
+                              rememberMe: _rememberMe,
                             ),
                           );
                         },

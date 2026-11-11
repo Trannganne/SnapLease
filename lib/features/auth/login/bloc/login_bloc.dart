@@ -1,5 +1,6 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../core/storage/token_storage.dart';
+import '../../../../core/network/customer_error_message.dart';
 import '../../data/auth_repository.dart';
 import 'login_event.dart';
 import 'login_state.dart';
@@ -47,16 +48,18 @@ class LoginBloc extends Bloc<LoginEvent, LoginState> {
       );
 
       final token = responseData['accessToken'];
-      if (token != null) {
-        await TokenStorage.saveToken(
-          token,
-          accountId: responseData['maTaiKhoan'] as String?,
-        );
+      if (token is! String || token.trim().isEmpty) {
+        throw Exception('Không thể đăng nhập. Vui lòng thử lại.');
       }
+      await TokenStorage.saveToken(
+        token,
+        accountId: responseData['maTaiKhoan'] as String?,
+        rememberMe: event.rememberMe,
+      );
 
       emit(const LoginState(status: LoginStatus.success));
     } catch (e) {
-      final errorMsg = e.toString().replaceAll('Exception: ', '');
+      final errorMsg = customerErrorMessage(e);
 
       if (errorMsg.contains('mật khẩu') || errorMsg.contains('tài khoản')) {
         emit(LoginState(status: LoginStatus.failure, passwordError: errorMsg));

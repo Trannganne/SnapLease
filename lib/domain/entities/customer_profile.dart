@@ -2,6 +2,7 @@ class CustomerProfile {
   final String hoTen;
   final String soDienThoai;
   final String? email;
+  final bool emailDaXacMinh;
   final String? cccd;
   final String? diaChiThuongTru;
   final String? ngaySinh;
@@ -15,6 +16,7 @@ class CustomerProfile {
     required this.hoTen,
     required this.soDienThoai,
     this.email,
+    this.emailDaXacMinh = false,
     this.cccd,
     this.diaChiThuongTru,
     this.ngaySinh,
@@ -25,11 +27,25 @@ class CustomerProfile {
     required this.daXacNhanThongTin,
   });
 
+  bool get isCompleteForRental =>
+      daXacNhanThongTin &&
+      [
+        hoTen,
+        cccd,
+        gioiTinh,
+        quocTich,
+        diaChiThuongTru,
+        noiCap,
+      ].every((value) => value != null && value.trim().isNotEmpty) &&
+      DateTime.tryParse(ngaySinh ?? '') != null &&
+      DateTime.tryParse(ngayCap ?? '') != null;
+
   factory CustomerProfile.fromJson(Map<String, dynamic> json) {
     return CustomerProfile(
       hoTen: json['hoTen'] ?? '',
       soDienThoai: json['soDienThoai'] ?? '',
       email: json['email'],
+      emailDaXacMinh: json['emailDaXacMinh'] == true,
       cccd: json['cccd'],
       diaChiThuongTru: json['diaChiThuongTru'],
       ngaySinh: json['ngaySinh'],
