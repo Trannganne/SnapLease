@@ -1,4 +1,5 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
+import '../../../core/network/customer_error_message.dart';
 import 'payment_event.dart';
 import 'payment_state.dart';
 import '../data/payment_repository.dart';
@@ -30,7 +31,7 @@ class PaymentBloc extends Bloc<PaymentEvent, PaymentState> {
       emit(PaymentLoaded(activePayment));
     } catch (e) {
       if (emit.isDone || generation != _readGeneration) return;
-      emit(PaymentError(e.toString().replaceAll('Exception: ', '')));
+      emit(PaymentError(customerErrorMessage(e)));
     }
   }
 
@@ -203,7 +204,7 @@ class PaymentBloc extends Bloc<PaymentEvent, PaymentState> {
         }
       }
 
-      emit(PaymentError(e.toString().replaceAll('Exception: ', '')));
+      emit(PaymentError(customerErrorMessage(e)));
     }
   }
 
@@ -272,11 +273,7 @@ class PaymentBloc extends Bloc<PaymentEvent, PaymentState> {
       }
     } catch (e) {
       if (emit.isDone || generation != _readGeneration) return;
-      emit(
-        PaymentError(
-          'Lỗi kết nối khi kiểm tra trạng thái: ${e.toString().replaceAll('Exception: ', '')}',
-        ),
-      );
+      emit(PaymentError(customerErrorMessage(e)));
     }
   }
 

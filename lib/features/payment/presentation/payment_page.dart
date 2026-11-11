@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/network/customer_error_message.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/formatters/app_money_formatter.dart';
@@ -150,7 +151,12 @@ class _PaymentPageState extends State<PaymentPage> with WidgetsBindingObserver {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Lỗi khi mở VNPAY: $e'),
+            content: Text(
+              customerErrorMessage(
+                e,
+                fallback: 'Không thể mở trình duyệt để thanh toán.',
+              ),
+            ),
             backgroundColor: Colors.red,
           ),
         );
@@ -277,6 +283,31 @@ class _PaymentPageState extends State<PaymentPage> with WidgetsBindingObserver {
                         ? const SnapLoadingView(
                           message: 'Đang tải thông tin thanh toán',
                           size: RetroCameraLoader.large,
+                        )
+                        : !_hasLoaded && state is PaymentError
+                        ? Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                AppText(
+                                  customerErrorMessage(state.message),
+                                  textAlign: TextAlign.center,
+                                ),
+                                const SizedBox(height: 12),
+                                TextButton(
+                                  onPressed:
+                                      () => _paymentBloc.add(
+                                        LoadPaymentStatus(
+                                          widget.contract.contractId,
+                                        ),
+                                      ),
+                                  child: const Text('Thử lại'),
+                                ),
+                              ],
+                            ),
+                          ),
                         )
                         : Stack(
                           children: [

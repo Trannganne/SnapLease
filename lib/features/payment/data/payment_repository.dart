@@ -34,7 +34,7 @@ class PaymentRepository {
       final data = response.data as List;
       return data.map((json) => PaymentModel.fromJson(json)).toList();
     } catch (e) {
-      throw Exception('Lỗi khi tải danh sách thanh toán: $e');
+      rethrow;
     }
   }
 
@@ -67,10 +67,8 @@ class PaymentRepository {
     try {
       final response = await _dio.get('/api/thanh-toan/$paymentId');
       return PaymentModel.fromJson(response.data);
-    } on DioException catch (e) {
-      throw Exception('Lỗi khi tải chi tiết thanh toán: ${e.message}');
-    } catch (e) {
-      throw Exception('Lỗi khi tải chi tiết thanh toán: $e');
+    } catch (_) {
+      rethrow;
     }
   }
 

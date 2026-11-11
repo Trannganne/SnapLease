@@ -1,15 +1,27 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import '../../../core/widgets/app_text.dart';
 import '../../../core/widgets/primary_button.dart';
 import '../../contract/services/contract_pdf_service.dart';
+import '../../contract/data/repositories/contract_repository.dart';
+import '../../catalog/data/catalog_repository.dart';
+import '../bloc/payment_success_status_cubit.dart';
+import 'widgets/payment_success_device_card.dart';
 
 class PaymentSuccessPage extends StatelessWidget {
   final ContractModel contract;
+  final CatalogRepository? imageRepository;
+  final ContractRepository? contractRepository;
 
-  const PaymentSuccessPage({super.key, required this.contract});
+  const PaymentSuccessPage({
+    super.key,
+    required this.contract,
+    this.imageRepository,
+    this.contractRepository,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -125,11 +137,7 @@ class PaymentSuccessPage extends StatelessWidget {
                 color: Colors.green,
                 shape: BoxShape.circle,
               ),
-              child: const Icon(
-                Icons.check,
-                color: Colors.white,
-                size: 24,
-              ),
+              child: const Icon(Icons.check, color: Colors.white, size: 24),
             ),
           ],
         ),
@@ -171,57 +179,89 @@ class PaymentSuccessPage extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  AppText(
-                    'MÃ HỢP ĐỒNG',
-                    fontSize: 11,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    fontWeight: FontWeight.w600,
-                  ),
-                  const SizedBox(height: 4),
-                  Row(
-                    children: [
-                      AppText(
-                        contract.contractId,
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                      ),
-                      const SizedBox(width: 8),
-                      GestureDetector(
-                        onTap: () {
-                          Clipboard.setData(
-                            ClipboardData(text: contract.contractId),
-                          );
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Đã sao chép mã hợp đồng'),
-                              duration: Duration(seconds: 2),
-                            ),
-                          );
-                        },
-                        child: Icon(
-                          Icons.copy,
-                          size: 16,
-                          color: Theme.of(context).colorScheme.primary,
+              Expanded(
+                flex: 3,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    AppText(
+                      'MÃ HỢP ĐỒNG',
+                      fontSize: 11,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: AppText(
+                            contract.contractId,
+                            fontSize: 15,
+                            fontWeight: FontWeight.bold,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(
-                  color: Colors.orange.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(100),
+                        const SizedBox(width: 8),
+                        GestureDetector(
+                          onTap: () {
+                            Clipboard.setData(
+                              ClipboardData(text: contract.contractId),
+                            );
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('Đã sao chép mã hợp đồng'),
+                                duration: Duration(seconds: 2),
+                              ),
+                            );
+                          },
+                          child: Icon(
+                            Icons.copy,
+                            size: 16,
+                            color: Theme.of(context).colorScheme.primary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
-                child: AppText(
-                  _getBadgeText(contract.status),
-                  color: Colors.orange.shade800,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
+              ),
+              const SizedBox(width: 12),
+              Flexible(
+                flex: 2,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.orange.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(100),
+                  ),
+                  child: BlocProvider(
+                    key: ValueKey(contract.contractId),
+                    create:
+                        (_) => PaymentSuccessStatusCubit(
+                          repository:
+                              contractRepository ?? ContractRepository(),
+                        )..load(contract.contractId),
+                    child: BlocBuilder<PaymentSuccessStatusCubit, String?>(
+                      builder:
+                          (context, status) => AppText(
+                            _getBadgeText(status),
+                            key: const ValueKey(
+                              'payment-success-contract-status',
+                            ),
+                            color: Colors.orange.shade800,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                    ),
+                  ),
                 ),
               ),
             ],
@@ -230,54 +270,82 @@ class PaymentSuccessPage extends StatelessWidget {
           const Divider(height: 1),
           const SizedBox(height: 16),
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Row(
-                children: [
-                  Icon(
-                    Icons.storefront,
-                    size: 20,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-                  const SizedBox(width: 8),
-                  AppText(
-                    'Hình thức thanh toán',
-                    fontSize: 13,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-                ],
+              Expanded(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      Icons.storefront,
+                      size: 20,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: AppText(
+                        'Hình thức thanh toán',
+                        fontSize: 12,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-              AppText(
-                'Thanh toán khi bàn giao',
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
+              const SizedBox(width: 12),
+              Flexible(
+                child: AppText(
+                  'Thanh toán khi bàn giao',
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.right,
+                ),
               ),
             ],
           ),
           const SizedBox(height: 12),
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Row(
-                children: [
-                  Icon(
-                    Icons.payment,
-                    size: 20,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-                  const SizedBox(width: 8),
-                  AppText(
-                    'Trạng thái',
-                    fontSize: 13,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-                ],
+              Expanded(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      Icons.payment,
+                      size: 20,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: AppText(
+                        'Trạng thái',
+                        fontSize: 12,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-              AppText(
-                'Đã thanh toán cọc',
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: Colors.green.shade800,
+              const SizedBox(width: 12),
+              Flexible(
+                child: AppText(
+                  'Đã thanh toán cọc',
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.green.shade800,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.right,
+                ),
               ),
             ],
           ),
@@ -286,139 +354,10 @@ class PaymentSuccessPage extends StatelessWidget {
     );
   }
 
-  Widget _buildDeviceInfoCard(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surface,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Theme.of(context).colorScheme.outline),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(
-                Icons.camera_alt_outlined,
-                size: 20,
-                color: Theme.of(context).colorScheme.onSurface,
-              ),
-              const SizedBox(width: 8),
-              AppText(
-                'Thông tin thiết bị',
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 48,
-                height: 48,
-                decoration: BoxDecoration(
-                  color: Colors.grey.withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: const Center(
-                  child: Icon(Icons.camera_alt, color: Colors.grey),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    AppText(
-                      contract.deviceName,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 14,
-                    ),
-                    const SizedBox(height: 4),
-                    AppText(
-                      contract.deviceModel,
-                      fontSize: 12,
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
-                    const SizedBox(height: 4),
-                    AppText(
-                      'Số lượng: ${contract.quantity}',
-                      fontSize: 12,
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          const Divider(height: 1),
-          const SizedBox(height: 16),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    AppText(
-                      'Ngày nhận',
-                      fontSize: 12,
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
-                    const SizedBox(height: 4),
-                    AppText(
-                      DateFormat('dd/MM/yyyy').format(contract.pickupDate),
-                      fontWeight: FontWeight.bold,
-                      fontSize: 14,
-                    ),
-                  ],
-                ),
-              ),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    AppText(
-                      'Thời gian',
-                      fontSize: 12,
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
-                    const SizedBox(height: 4),
-                    AppText(
-                      DateFormat('HH:mm').format(contract.pickupDate),
-                      fontWeight: FontWeight.bold,
-                      fontSize: 14,
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              AppText(
-                'Chi nhánh',
-                fontSize: 12,
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
-              const SizedBox(height: 4),
-              AppText(
-                contract.branchName,
-                fontWeight: FontWeight.bold,
-                fontSize: 14,
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
+  Widget _buildDeviceInfoCard(BuildContext context) => PaymentSuccessDeviceCard(
+    contract: contract,
+    imageRepository: imageRepository,
+  );
 
   Widget _buildPaymentSummaryCard(BuildContext context) {
     final currencyFormatter = NumberFormat.currency(
@@ -456,7 +395,9 @@ class PaymentSuccessPage extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
-                  color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.1),
+                  color: Theme.of(
+                    context,
+                  ).colorScheme.primary.withValues(alpha: 0.1),
                   borderRadius: BorderRadius.circular(4),
                 ),
                 child: AppText(
@@ -535,7 +476,9 @@ class PaymentSuccessPage extends StatelessWidget {
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.05),
+              color: Theme.of(
+                context,
+              ).colorScheme.primary.withValues(alpha: 0.05),
               borderRadius: BorderRadius.circular(8),
             ),
             child: Row(
@@ -649,13 +592,22 @@ class PaymentSuccessPage extends StatelessWidget {
 
   String _getBadgeText(String? status) {
     switch (status) {
-      case 'CHO_KY': return 'Chờ ký';
-      case 'DA_KY': return 'Chờ thanh toán';
-      case 'CHO_BAN_GIAO': return 'Chờ bàn giao';
-      case 'DANG_THUE': return 'Đang thuê';
-      case 'HOAN_THANH': return 'Hoàn tất';
-      case 'DA_HUY': return 'Đã hủy';
-      default: return 'Không rõ';
+      case 'CHO_KY':
+        return 'Chờ ký';
+      case 'DA_KY':
+        return 'Đã ký';
+      case 'CHO_BAN_GIAO':
+        return 'Chờ bàn giao';
+      case 'DANG_THUE':
+        return 'Đang thuê';
+      case 'CHO_HOAN_TRA':
+        return 'Chờ hoàn trả';
+      case 'HOAN_THANH':
+        return 'Hoàn tất';
+      case 'DA_HUY':
+        return 'Đã hủy';
+      default:
+        return 'Không rõ';
     }
   }
 }

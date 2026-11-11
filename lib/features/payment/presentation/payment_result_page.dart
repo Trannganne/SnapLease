@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/network/customer_error_message.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/formatters/app_money_formatter.dart';
 import '../../../core/widgets/app_text.dart';
@@ -98,7 +99,7 @@ class _PaymentResultPageState extends State<PaymentResultPage>
         setState(() {
           _isLoading = false;
           _errorMessage =
-              'Chưa xác định trạng thái giao dịch do lỗi kết nối. Vui lòng thử lại.';
+              'Chưa xác định trạng thái giao dịch. ${customerErrorMessage(e)}';
         });
       }
     } finally {
