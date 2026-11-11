@@ -8,6 +8,19 @@ class Product {
   final bool available;
   final String category;
   final List<String> branchIds;
+  final num? discountPercent;
+  final num? originalDailyPrice;
+  final num? discountedDailyPrice;
+
+  bool get hasDiscount =>
+      discountPercent != null &&
+      discountPercent!.isFinite &&
+      discountPercent! > 0 &&
+      originalDailyPrice != null &&
+      originalDailyPrice!.isFinite &&
+      discountedDailyPrice != null &&
+      discountedDailyPrice!.isFinite &&
+      discountedDailyPrice! < originalDailyPrice!;
 
   Product({
     required this.id,
@@ -19,5 +32,8 @@ class Product {
     required this.available,
     this.category = 'Tất cả',
     this.branchIds = const ['Tất cả'],
+    this.discountPercent,
+    this.originalDailyPrice,
+    this.discountedDailyPrice,
   });
 }

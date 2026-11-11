@@ -1,104 +1,167 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:go_router/go_router.dart';
 import '../../../core/constants/app_sizes.dart';
-import '../../catalog/data/catalog_repository.dart';
-import '../bloc/home_bloc.dart';
-import '../bloc/home_event.dart';
-import '../bloc/home_state.dart';
-import 'widgets/home_header.dart';
-import 'widgets/home_search_bar.dart';
+import '../../account/presentation/bloc/account_cubit.dart';
 import 'widgets/home_banner.dart';
-import 'widgets/category_list.dart';
-import 'widgets/popular_products.dart';
-import 'widgets/insurance_banner.dart';
-import '../../../core/widgets/snap_loading_view.dart';
-import '../../../core/widgets/retro_camera_loader.dart';
+import 'widgets/home_header.dart';
+import 'widgets/home_quick_actions.dart';
+import 'widgets/home_promotions.dart';
 
 class HomePage extends StatelessWidget {
+  const HomePage({
+    super.key,
+    this.onNavigateToExplore,
+    this.onNavigateToNotifications,
+    this.account,
+  });
   final VoidCallback? onNavigateToExplore;
-
-  const HomePage({super.key, this.onNavigateToExplore});
+  final VoidCallback? onNavigateToNotifications;
+  final AccountCubit? account;
 
   @override
   Widget build(BuildContext context) {
-    return BlocProvider(
-      create:
-          (context) =>
-              HomeBloc(repository: context.read<CatalogRepository>())
-                ..add(LoadHomeData()),
-      child: HomeView(onNavigateToExplore: onNavigateToExplore),
+    final sharedAccount = account ?? context.read<AccountCubit?>();
+    final view = BlocBuilder<AccountCubit, AccountState>(
+      bloc: sharedAccount,
+      builder: (context, state) {
+        final name = state.profile?.hoTen.trim();
+        return HomeView(
+          displayName: name?.isNotEmpty == true ? name! : state.username.trim(),
+          onNavigateToExplore: onNavigateToExplore,
+          onNavigateToNotifications: onNavigateToNotifications,
+        );
+      },
+    );
+    if (sharedAccount != null) return view;
+    return BlocProvider<AccountCubit>(
+      create: (_) => AccountCubit()..load(),
+      child: view,
     );
   }
 }
 
 class HomeView extends StatelessWidget {
+  const HomeView({
+    super.key,
+    this.displayName = '',
+    this.onNavigateToExplore,
+    this.onNavigateToNotifications,
+  });
+  final String displayName;
   final VoidCallback? onNavigateToExplore;
-
-  const HomeView({super.key, this.onNavigateToExplore});
+  final VoidCallback? onNavigateToNotifications;
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Theme.of(context).colorScheme.surface,
-      body: SafeArea(
-        child: BlocBuilder<HomeBloc, HomeState>(
-          builder: (context, state) {
-            final initialLoading =
-                (state.status == HomeStatus.initial ||
-                    state.status == HomeStatus.loading) &&
-                state.popularProducts.isEmpty;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    void explore() {
+      if (onNavigateToExplore != null) {
+        onNavigateToExplore!();
+      } else {
+        context.go('/?tab=explore');
+      }
+    }
 
-            if (initialLoading) {
-              return Column(
-                children: [
-                  const Padding(
-                    padding: EdgeInsets.all(AppSizes.pageMargin),
-                    child: HomeHeader(),
-                  ),
-                  const Expanded(
-                    child: SnapLoadingView(
-                      message: 'Đang tải thiết bị cho bạn',
-                      size: RetroCameraLoader.large,
+    return Scaffold(
+      backgroundColor: theme.scaffoldBackgroundColor,
+      body: SafeArea(
+        child: SingleChildScrollView(
+          key: const PageStorageKey('home-scroll'),
+          padding: const EdgeInsets.fromLTRB(
+            AppSizes.pageMargin,
+            12,
+            AppSizes.pageMargin,
+            24,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              HomeHeader(
+                displayName: displayName,
+                onNotifications: onNavigateToNotifications,
+              ),
+              const SizedBox(height: 22),
+              HomeBanner(onExplore: explore),
+              const SizedBox(height: 24),
+              const HomePromotions(),
+              const SizedBox(height: 24),
+              const Text(
+                'Tiện ích nhanh',
+                style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -.4,
+                ),
+              ),
+              const SizedBox(height: 5),
+              Text(
+                'Quản lý hành trình thuê của bạn',
+                style: TextStyle(fontSize: 13, color: colors.onSurfaceVariant),
+              ),
+              const SizedBox(height: 16),
+              const HomeQuickActions(),
+              const SizedBox(height: 22),
+              Material(
+                color: colors.primary.withValues(alpha: .06),
+                borderRadius: BorderRadius.circular(18),
+                child: InkWell(
+                  key: const ValueKey('home-explore'),
+                  onTap: explore,
+                  borderRadius: BorderRadius.circular(18),
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: colors.surface,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Icon(
+                            Icons.camera_alt_outlined,
+                            color: colors.primary,
+                            size: 25,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Sẵn sàng cho ý tưởng mới?',
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                  color: colors.onSurface,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                'Khám phá máy ảnh và thiết bị',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: colors.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Icon(
+                          Icons.arrow_forward_rounded,
+                          color: colors.primary,
+                          size: 20,
+                        ),
+                      ],
                     ),
                   ),
-                ],
-              );
-            }
-
-            if (state.status == HomeStatus.error) {
-              return const Center(child: Text('Đã có lỗi xảy ra'));
-            }
-
-            return SingleChildScrollView(
-              padding: const EdgeInsets.all(AppSizes.pageMargin),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (state.status == HomeStatus.loading && !initialLoading)
-                    const SnapLoadingProgress(label: 'Đang làm mới thiết bị')
-                  else
-                    const SizedBox(height: 3),
-                  const HomeHeader(),
-                  const SizedBox(height: 24),
-                  HomeSearchBar(onNavigateToExplore: onNavigateToExplore),
-                  const SizedBox(height: 24),
-                  const HomeBanner(),
-                  const SizedBox(height: 12),
-                  CategoryList(categories: state.categories),
-                  const SizedBox(height: 12),
-                  PopularProducts(
-                    products: state.popularProducts,
-                    totalProducts: state.totalProducts,
-                    brands: state.brands, // Replace filter chip hardcode
-                    onNavigateToExplore: onNavigateToExplore,
-                  ),
-                  const SizedBox(height: 24),
-                  const InsuranceBanner(),
-                  const SizedBox(height: 24), // padding for bottom
-                ],
+                ),
               ),
-            );
-          },
+            ],
+          ),
         ),
       ),
     );

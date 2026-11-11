@@ -1,199 +1,288 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import '../../../../core/widgets/app_text.dart';
+import '../../../../core/constants/app_colors.dart';
+import '../../../../core/constants/app_sizes.dart';
 import '../../../../core/widgets/app_image.dart';
 import '../../../../domain/entities/product.dart';
 
 class ProductCard extends StatelessWidget {
-  final Product product;
-  final bool showAvailability, showAddAction, showReviews;
-
   const ProductCard({
     super.key,
     required this.product,
     this.showAvailability = true,
     this.showAddAction = false,
     this.showReviews = true,
+    this.showPromotion = false,
+    this.branchLabel,
   });
+  final Product product;
+  final bool showAvailability, showAddAction, showReviews;
+  final bool showPromotion;
+  final String? branchLabel;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surface,
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 10,
-            offset: Offset(0, 2),
-          ),
-        ],
+    final colors = Theme.of(context).colorScheme;
+    final hasPromotion = showPromotion && product.hasDiscount;
+    void open() => context.push('/device/${Uri.encodeComponent(product.id)}');
+    return Material(
+      color: colors.surface,
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: colors.outline.withValues(alpha: .65)),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Image and Badge
-          Expanded(
-            child: Stack(
-              children: [
-                ClipRRect(
-                  borderRadius: const BorderRadius.vertical(
-                    top: Radius.circular(12),
-                  ),
-                  child: AppImage(
-                    imageUrl: product.image,
-                    width: double.infinity,
-                  ),
-                ),
-                if (showAvailability && product.available)
-                  Positioned(
-                    top: 8,
-                    left: 8,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 4,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: open,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  ColoredBox(
+                    color: colors.primary.withValues(alpha: .025),
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: AppImage(
+                        imageUrl: product.image,
+                        fit: BoxFit.contain,
+                        width: double.infinity,
+                        height: double.infinity,
                       ),
-                      decoration: BoxDecoration(
-                        color: Theme.of(context).colorScheme.surface,
-                        borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  if (showAvailability && product.available)
+                    Positioned(
+                      top: hasPromotion ? null : 10,
+                      bottom: hasPromotion ? 10 : null,
+                      left: hasPromotion ? null : 10,
+                      right: hasPromotion ? 10 : null,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: colors.surface.withValues(alpha: .95),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.circle,
+                              size: 6,
+                              color:
+                                  Theme.of(
+                                    context,
+                                  ).extension<AppColorsExtension>()?.success ??
+                                  colors.primary,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              'Sẵn máy',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w600,
+                                color: colors.onSurface,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            width: 6,
-                            height: 6,
-                            decoration: const BoxDecoration(
-                              color: Colors.green,
-                              shape: BoxShape.circle,
+                    ),
+                  if (hasPromotion)
+                    Positioned(
+                      top: 10,
+                      left: 10,
+                      right: 10,
+                      child: IgnorePointer(
+                        child: Align(
+                          alignment: Alignment.topLeft,
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: _PromotionBadge(
+                              percent: product.discountPercent!,
                             ),
                           ),
-                          const SizedBox(width: 4),
-                          AppText(
-                            'Sẵn máy',
-                            fontSize: 10,
-                            fontWeight: FontWeight.w600,
-                            color: Theme.of(context).colorScheme.onSurface,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(10, 10, 10, 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      product.name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        height: 1.2,
+                        fontWeight: FontWeight.w700,
+                        color: colors.onSurface,
+                      ),
+                    ),
+                    const SizedBox(height: 5),
+                    if (showReviews)
+                      Row(
+                        children: [
+                          const Icon(
+                            Icons.star_rounded,
+                            color: Color(0xFFE5A721),
+                            size: 14,
+                          ),
+                          const SizedBox(width: 3),
+                          Text(
+                            '${product.rating} (${product.reviewCount})',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    if (branchLabel?.isNotEmpty == true) ...[
+                      const SizedBox(height: 4),
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.location_on_outlined,
+                            size: 12,
+                            color: colors.onSurfaceVariant,
+                          ),
+                          const SizedBox(width: 2),
+                          Expanded(
+                            child: Text(
+                              branchLabel!,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 10,
+                                color: colors.onSurfaceVariant,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                    const Spacer(),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text(
+                            product.pricePerDay.split('/')[0],
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                              color: colors.primary,
+                            ),
+                          ),
+                          Text(
+                            '/ngày',
+                            style: TextStyle(
+                              fontSize: 10,
+                              color: colors.onSurfaceVariant,
+                            ),
                           ),
                         ],
                       ),
                     ),
-                  ),
-              ],
-            ),
-          ),
-          // Details
-          Padding(
-            padding: const EdgeInsets.all(8.0),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                AppText(
-                  product.name,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                const SizedBox(height: 4),
-                if (showReviews)
-                  Row(
-                    children: [
-                      const Icon(Icons.star, color: Colors.amber, size: 14),
-                      const SizedBox(width: 2),
-                      AppText(
-                        product.rating.toString(),
-                        fontSize: 11,
-                        fontWeight: FontWeight.w500,
-                      ),
-                      SizedBox(width: 4),
-                      AppText(
-                        '(${product.reviewCount})',
-                        fontSize: 11,
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
-                    ],
-                  ),
-                const SizedBox(height: 8),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Flexible(
-                      child: AppText(
-                        product.pricePerDay.split('/')[0],
-                        fontSize: 14,
-                        fontWeight: FontWeight.bold,
-                        color: Theme.of(context).colorScheme.primary,
-                      ),
-                    ),
-                    AppText(
-                      '/ngày',
-                      fontSize: 10,
-                      color: Theme.of(context).colorScheme.primary,
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: SizedBox(
+                            height: 32,
+                            child: OutlinedButton(
+                              onPressed: open,
+                              style: OutlinedButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 4,
+                                ),
+                                foregroundColor: colors.primary,
+                                side: BorderSide(
+                                  color: colors.primary.withValues(alpha: .35),
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(9),
+                                ),
+                              ),
+                              child: const Text(
+                                'Chi tiết',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        if (showAddAction) ...[
+                          const SizedBox(width: 6),
+                          SizedBox(
+                            width: 32,
+                            height: 32,
+                            child: IconButton.filled(
+                              tooltip: 'Chọn thuê ${product.name}',
+                              onPressed: open,
+                              padding: EdgeInsets.zero,
+                              icon: const Icon(Icons.add, size: 18),
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
                   ],
                 ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: SizedBox(
-                        height: 32,
-                        child: OutlinedButton(
-                          onPressed: () {
-                            context.push('/device/${product.id}');
-                          },
-                          style: OutlinedButton.styleFrom(
-                            padding: EdgeInsets.zero,
-                            side: BorderSide(
-                              color: Theme.of(context).colorScheme.primary,
-                            ),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                          ),
-                          child: AppText(
-                            'Chi tiết',
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: Theme.of(context).colorScheme.primary,
-                          ),
-                        ),
-                      ),
-                    ),
-                    if (showAddAction) const SizedBox(width: 8),
-                    if (showAddAction)
-                      SizedBox(
-                        height: 32,
-                        width: 32,
-                        child: ElevatedButton(
-                          onPressed: () {
-                            // TODO: add to cart
-                          },
-                          style: ElevatedButton.styleFrom(
-                            padding: EdgeInsets.zero,
-                            backgroundColor:
-                                Theme.of(context).colorScheme.primary,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            elevation: 0,
-                          ),
-                          child: const Icon(
-                            Icons.add,
-                            color: Colors.white,
-                            size: 18,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PromotionBadge extends StatelessWidget {
+  final num percent;
+  const _PromotionBadge({required this.percent});
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final label =
+        percent % 1 == 0 ? percent.toInt().toString() : percent.toString();
+    return Container(
+      key: const ValueKey('product-promotion-badge'),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSizes.spacingS,
+        vertical: 5,
+      ),
+      decoration: BoxDecoration(
+        color: colors.error,
+        borderRadius: BorderRadius.circular(AppSizes.borderRadius),
+      ),
+      child: Text(
+        'GIẢM $label%',
+        maxLines: 1,
+        style: TextStyle(
+          color: colors.onError,
+          fontSize: 11,
+          fontWeight: FontWeight.w800,
+          letterSpacing: .2,
+        ),
       ),
     );
   }

@@ -10,6 +10,60 @@ class CatalogRepository implements BranchRepository {
   final Dio _dio;
   CatalogRepository({Dio? dio}) : _dio = dio ?? ApiClient.instance;
 
+  // Catalog images are public metadata, shared across cards and route instances.
+  // Cache per client/base URL, including in-flight and absent results, briefly.
+  static final _modelImages = Expando<Map<String, _ModelImageRequest>>();
+  static const _imageCacheLifetime = Duration(minutes: 2);
+  static const _imageCacheLimit = 128;
+
+  Future<String?> getModelImage(String modelId) {
+    final id = modelId.trim();
+    if (id.isEmpty) return Future.value(null);
+    final cache = _modelImages[_dio] ??= {};
+    final key = '${_dio.options.baseUrl}|$id';
+    final cached = cache[key];
+    if (cached != null && DateTime.now().isBefore(cached.expires)) {
+      return cached.result;
+    }
+    cache.remove(key);
+    if (cache.length >= _imageCacheLimit) cache.remove(cache.keys.first);
+    final result = _readModelImage(id);
+    cache[key] = _ModelImageRequest(
+      result,
+      DateTime.now().add(_imageCacheLifetime),
+    );
+    return result;
+  }
+
+  Future<String?> _readModelImage(String id) async {
+    try {
+      final response = await _dio.get(
+        '/api/dong-may/${Uri.encodeComponent(id)}',
+      );
+      final data = response.data;
+      if (data is! Map || data['maDongMay'] != id) return null;
+      final images =
+          (data['anh'] is List ? data['anh'] as List : const [])
+              .whereType<Map>()
+              .where(
+                (image) =>
+                    image['duongDanAnh'] is String &&
+                    (image['duongDanAnh'] as String).trim().isNotEmpty,
+              )
+              .toList();
+      if (images.isEmpty) return null;
+      final selected = images.firstWhere(
+        (image) => image['laAnhDaiDien'] == true,
+        orElse: () => images.first,
+      );
+      return (selected['duongDanAnh'] as String).trim();
+    } catch (_) {
+      // An optional image must never prevent contract/payment content rendering.
+      // Do not log response data, credentials, or signed image URLs.
+      return null;
+    }
+  }
+
   Future<List<DeviceCategory>> getCategories() async {
     try {
       final response = await _dio.get('/api/danh-muc');
@@ -37,7 +91,7 @@ class CatalogRepository implements BranchRepository {
       }
       throw Exception('Failed to load categories');
     } catch (e) {
-      throw Exception('Failed to load categories: $e');
+      rethrow;
     }
   }
 
@@ -54,7 +108,7 @@ class CatalogRepository implements BranchRepository {
       }
       throw Exception('Failed to load brands');
     } catch (e) {
-      throw Exception('Failed to load brands: $e');
+      rethrow;
     }
   }
 
@@ -72,7 +126,7 @@ class CatalogRepository implements BranchRepository {
       }
       throw Exception('Failed to load branches');
     } catch (e) {
-      throw Exception('Failed to load branches: $e');
+      rethrow;
     }
   }
 
@@ -129,6 +183,15 @@ class CatalogRepository implements BranchRepository {
                 rating: (json['rating'] as num).toDouble(),
                 reviewCount: json['reviewCount'] as int,
                 pricePerDay: formattedPrice,
+                discountPercent:
+                    json['phanTramGiamGia'] is num
+                        ? json['phanTramGiamGia'] as num
+                        : null,
+                originalDailyPrice: giaThue,
+                discountedDailyPrice:
+                    json['giaThueNgaySauGiam'] is num
+                        ? json['giaThueNgaySauGiam'] as num
+                        : null,
                 available: json['available'] as bool,
                 category: json['tenDanhMuc'] as String,
                 branchIds:
@@ -142,7 +205,13 @@ class CatalogRepository implements BranchRepository {
       }
       throw Exception('Failed to load products');
     } catch (e) {
-      throw Exception('Failed to load products: $e');
+      rethrow;
     }
   }
+}
+
+class _ModelImageRequest {
+  final Future<String?> result;
+  final DateTime expires;
+  const _ModelImageRequest(this.result, this.expires);
 }

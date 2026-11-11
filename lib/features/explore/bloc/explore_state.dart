@@ -5,12 +5,14 @@ import '../../../domain/entities/branch.dart';
 import '../../../domain/entities/category.dart';
 
 enum ExploreStatus { initial, loading, success, failure }
+
 enum ExploreLoadMoreStatus { initial, loading, failure }
 
 class ExploreState extends Equatable {
   final ExploreStatus status;
   final ExploreLoadMoreStatus loadMoreStatus;
-  
+  final String? errorMessage;
+
   final String keyword;
   final String? categoryId;
   final String? brandId;
@@ -28,6 +30,7 @@ class ExploreState extends Equatable {
   const ExploreState({
     this.status = ExploreStatus.initial,
     this.loadMoreStatus = ExploreLoadMoreStatus.initial,
+    this.errorMessage,
     this.keyword = '',
     this.categoryId,
     this.brandId,
@@ -44,6 +47,7 @@ class ExploreState extends Equatable {
   ExploreState copyWith({
     ExploreStatus? status,
     ExploreLoadMoreStatus? loadMoreStatus,
+    String? errorMessage,
     String? keyword,
     String? categoryId,
     String? brandId,
@@ -59,6 +63,7 @@ class ExploreState extends Equatable {
     return ExploreState(
       status: status ?? this.status,
       loadMoreStatus: loadMoreStatus ?? this.loadMoreStatus,
+      errorMessage: errorMessage,
       keyword: keyword ?? this.keyword,
       categoryId: categoryId ?? this.categoryId,
       brandId: brandId ?? this.brandId,
@@ -98,18 +103,19 @@ class ExploreState extends Equatable {
 
   @override
   List<Object?> get props => [
-        status,
-        loadMoreStatus,
-        keyword,
-        categoryId,
-        brandId,
-        branchId,
-        products,
-        totalProducts,
-        currentPage,
-        hasMore,
-        brands,
-        branches,
-        categories,
-      ];
+    status,
+    loadMoreStatus,
+    errorMessage,
+    keyword,
+    categoryId,
+    brandId,
+    branchId,
+    products,
+    totalProducts,
+    currentPage,
+    hasMore,
+    brands,
+    branches,
+    categories,
+  ];
 }
