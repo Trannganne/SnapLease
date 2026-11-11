@@ -26,7 +26,10 @@ class IdentityVerificationBloc
     IdentityVerificationRepository? repository,
   }) : _imagePicker = imagePicker ?? ImagePicker(),
        _scanner = scanner ?? IdentityScanner(),
-       _repository = repository ?? IdentityVerificationRepository(),
+       // OCR/QR capture uses the existing document API without VNPT image gates,
+       // even in builds that retain the shared VNPT integration.
+       _repository =
+           repository ?? IdentityVerificationRepository(vnptEkycEnabled: false),
        super(const IdentityVerificationState()) {
     _sessionChange = TokenStorage.willChange.listen((_) {
       _scanGeneration++;

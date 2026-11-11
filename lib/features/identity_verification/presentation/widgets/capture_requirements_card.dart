@@ -23,10 +23,12 @@ class CaptureRequirementsCard extends StatelessWidget {
             children: [
               const AppText('💡', fontSize: 16),
               const SizedBox(width: 8),
-              const AppText(
-                'Yêu cầu khi chụp ảnh',
-                fontWeight: FontWeight.bold,
-                fontSize: 14,
+              const Expanded(
+                child: AppText(
+                  'Yêu cầu khi chụp ảnh',
+                  fontWeight: FontWeight.bold,
+                  fontSize: 14,
+                ),
               ),
             ],
           ),
@@ -64,7 +66,7 @@ class CaptureRequirementsCard extends StatelessWidget {
       children: [
         Icon(icon, color: iconColor, size: 16),
         const SizedBox(width: 8),
-        AppText(text, fontSize: 14),
+        Expanded(child: AppText(text, fontSize: 14)),
       ],
     );
   }

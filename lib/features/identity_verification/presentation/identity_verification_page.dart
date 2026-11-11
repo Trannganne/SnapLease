@@ -11,21 +11,27 @@ import '../bloc/identity_verification_bloc.dart';
 import '../bloc/identity_verification_event.dart';
 import '../bloc/identity_verification_state.dart';
 import '../services/identity_scanner.dart';
-import '../models/vnpt_ekyc.dart';
 import 'widgets/cccd_image_picker_card.dart';
 import 'widgets/capture_requirements_card.dart';
 import 'widgets/security_card.dart';
 import 'widgets/verification_progress.dart';
 import 'widgets/verification_result_review.dart';
-import 'widgets/vnpt_verification_panel.dart';
 import '../../../core/widgets/reservation_timer.dart';
 import '../../rental/bloc/rental_bloc.dart';
 import 'custom_camera_page.dart';
 import 'qr_scanner_page.dart';
+import 'rental_identity_notice.dart';
+import '../../../core/storage/token_storage.dart';
+import '../../account/presentation/contact_details_section.dart';
 
 class IdentityVerificationPage extends StatelessWidget {
   final bool fromAccount;
-  const IdentityVerificationPage({super.key, this.fromAccount = false});
+  final bool beforeReservation;
+  const IdentityVerificationPage({
+    super.key,
+    this.fromAccount = false,
+    this.beforeReservation = false,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -33,19 +39,36 @@ class IdentityVerificationPage extends StatelessWidget {
       create:
           (context) =>
               IdentityVerificationBloc()..add(const LoadSavedIdentity()),
-      child: IdentityVerificationView(fromAccount: fromAccount),
+      child: IdentityVerificationView(
+        fromAccount: fromAccount,
+        beforeReservation: beforeReservation,
+      ),
     );
   }
 }
 
-class IdentityVerificationView extends StatelessWidget {
+class IdentityVerificationView extends StatefulWidget {
   final bool fromAccount;
-  const IdentityVerificationView({super.key, this.fromAccount = false});
+  final bool beforeReservation;
+  const IdentityVerificationView({
+    super.key,
+    this.fromAccount = false,
+    this.beforeReservation = false,
+  });
+
+  @override
+  State<IdentityVerificationView> createState() =>
+      _IdentityVerificationViewState();
+}
+
+class _IdentityVerificationViewState extends State<IdentityVerificationView> {
+  bool get fromAccount => widget.fromAccount;
+  bool _continuing = false;
 
   @override
   Widget build(BuildContext context) {
     return PopScope(
-      canPop: fromAccount,
+      canPop: fromAccount || context.watch<RentalBloc>().state.maGiuCho == null,
       onPopInvokedWithResult: (didPop, result) async {
         if (didPop) return;
         final shouldCancel = await showCancelReservationDialog(context);
@@ -71,7 +94,8 @@ class IdentityVerificationView extends StatelessWidget {
               color: Theme.of(context).colorScheme.onSurface,
             ),
             onPressed: () async {
-              if (fromAccount) {
+              if (fromAccount ||
+                  context.read<RentalBloc>().state.maGiuCho == null) {
                 context.pop();
                 return;
               }
@@ -89,7 +113,7 @@ class IdentityVerificationView extends StatelessWidget {
             },
           ),
           title: AppText(
-            'Xác minh danh tính',
+            fromAccount ? 'Thông tin cá nhân' : 'Thông tin CCCD',
             fontSize: 16,
             fontWeight: FontWeight.bold,
             color: Theme.of(context).colorScheme.onSurface,
@@ -115,7 +139,7 @@ class IdentityVerificationView extends StatelessWidget {
                         return Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            if (kDebugMode || true) // Vẫn hiện để test
+                            if (kDebugMode)
                               IconButton(
                                 icon: const Icon(
                                   Icons.bug_report,
@@ -173,11 +197,6 @@ class IdentityVerificationView extends StatelessWidget {
                   );
                 } else if (state.status ==
                     IdentityVerificationStatus.verificationSuccess) {
-                  if (VnptEkycConfig.enabled) {
-                    // Stay on the saved document so the customer can explicitly
-                    // consent to a separate VNPT request. Saving OCR is not eKYC.
-                    return;
-                  }
                   if (fromAccount) {
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(
@@ -258,16 +277,20 @@ class IdentityVerificationView extends StatelessWidget {
                   ),
                 );
               }
-              if (state.savedProfile?.daXacNhanThongTin == true &&
+              if (state.savedProfile?.isCompleteForRental == true &&
+                  state.savedDocumentMatchesProfile &&
                   (state.extractedData == null ||
-                      (VnptEkycConfig.enabled &&
-                          state.status ==
-                              IdentityVerificationStatus
-                                  .verificationSuccess))) {
+                      state.status ==
+                          IdentityVerificationStatus.verificationSuccess)) {
                 return _savedProfile(context, state);
               }
               final isCompleted =
                   state.frontImage != null && state.backImage != null;
+              final isReviewing =
+                  state.extractedData != null &&
+                  (state.status == IdentityVerificationStatus.success ||
+                      state.status == IdentityVerificationStatus.confirming ||
+                      state.status == IdentityVerificationStatus.confirmError);
 
               return SnapLoadingOverlay(
                 loading:
@@ -276,46 +299,34 @@ class IdentityVerificationView extends StatelessWidget {
                 message:
                     state.status == IdentityVerificationStatus.confirming
                         ? 'Đang xác nhận thông tin CCCD'
-                        : 'Đang xử lý xác minh danh tính',
+                        : 'Đang trích xuất thông tin CCCD',
                 avoidKeyboardInsets: false,
                 child: Column(
                   children: [
                     Expanded(
                       child: SingleChildScrollView(
-                        padding: const EdgeInsets.all(16.0),
+                        padding: const EdgeInsets.all(12),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            VerificationProgress(
-                              currentStep:
-                                  (state.status ==
-                                              IdentityVerificationStatus
-                                                  .success ||
-                                          state.status ==
-                                              IdentityVerificationStatus
-                                                  .confirming ||
-                                          state.status ==
-                                              IdentityVerificationStatus
-                                                  .confirmError)
-                                      ? 2
-                                      : (isCompleted ? 2 : 1),
-                              totalSteps: 3,
-                            ),
-                            if ((state.status ==
-                                        IdentityVerificationStatus.success ||
-                                    state.status ==
-                                        IdentityVerificationStatus.confirming ||
-                                    state.status ==
-                                        IdentityVerificationStatus
-                                            .confirmError) &&
-                                state.extractedData != null)
+                            if (fromAccount && state.savedProfile != null)
+                              ContactDetailsSection(
+                                profile: state.savedProfile!,
+                              ),
+                            if (isReviewing)
                               VerificationResultReview(
                                 data: state.extractedData!,
+                                frontImage: state.frontImage,
+                                backImage: state.backImage,
                               )
                             else ...[
+                              const VerificationProgress(
+                                currentStep: 1,
+                                totalSteps: 2,
+                              ),
                               SizedBox(height: 24),
                               const AppText(
-                                'Xác minh CCCD',
+                                'Đọc thông tin CCCD',
                                 fontSize: 24,
                                 fontWeight: FontWeight.bold,
                               ),
@@ -566,7 +577,7 @@ class IdentityVerificationView extends StatelessWidget {
                         ),
                       ),
                     ),
-                    if (state.status != IdentityVerificationStatus.success)
+                    if (!isReviewing)
                       Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 16,
@@ -592,7 +603,7 @@ class IdentityVerificationView extends StatelessWidget {
                         child: SizedBox(
                           width: double.infinity,
                           child: PrimaryButton(
-                            text: 'Tiếp tục xác minh →',
+                            text: 'Trích xuất thông tin',
                             onPressed:
                                 state.isReadyToSubmit && isCompleted
                                     ? () => context
@@ -629,24 +640,14 @@ class IdentityVerificationView extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (fromAccount) ContactDetailsSection(profile: state.savedProfile!),
           AppText(label, fontWeight: FontWeight.w600),
           VerificationResultReview.savedProfile(profile: state.savedProfile!),
-          if (VnptEkycConfig.enabled &&
-              state.savedDocumentMatchesProfile &&
-              state.savedDocumentId != null)
-            VnptVerificationPanel(
-              key: ValueKey(state.savedDocumentId),
-              documentId: state.savedDocumentId!,
-              onStatusChanged:
-                  (status) => context.read<IdentityVerificationBloc>().add(
-                    ApplySavedDocumentStatus(state.savedDocumentId!, status),
-                  ),
-            ),
           if (!fromAccount && state.savedDocumentStatus != 'HOP_LE')
             const Padding(
               padding: EdgeInsets.only(bottom: 16),
               child: AppText(
-                'Bạn có thể xem lại xác nhận thuê. Tạo hợp đồng cần giấy tờ ở trạng thái HOP_LE.',
+                'Chỉ bắt đầu giữ chỗ sau khi hồ sơ đầy đủ và giấy tờ được cửa hàng xác minh hợp lệ.',
               ),
             ),
           if (!state.savedDocumentMatchesProfile)
@@ -657,48 +658,61 @@ class IdentityVerificationView extends StatelessWidget {
               ),
             ),
           PrimaryButton(
-            text:
-                fromAccount
-                    ? 'Quay lại Tài khoản'
-                    : 'Tiếp tục xem xác nhận thuê',
+            text: fromAccount ? 'Quay lại Tài khoản' : 'Tiếp tục thuê',
             onPressed:
                 fromAccount
                     ? () => context.pop()
-                    : state.savedDocumentMatchesProfile &&
-                        state.savedDocumentStatus != 'TU_CHOI'
-                    ? () => _continueRental(context)
-                    : null,
+                    : () => _continueRental(context),
           ),
         ],
       ),
     );
   }
 
-  void _continueRental(BuildContext context) {
+  Future<void> _continueRental(BuildContext context) async {
+    if (_continuing) return;
+    _continuing = true;
     final bloc = context.read<RentalBloc>();
-    final rental = bloc.state;
-    final remaining = rental.initialTimeRemaining;
-    if (rental.isReservationExpired ||
-        rental.isSyncingReservation ||
-        rental.cartEditNeedsReconciliation ||
-        rental.maGiuCho == null ||
-        remaining == null ||
-        remaining <= bloc.reservationStopwatch.elapsed ||
-        !rental.isCriteriaMatchingReservation) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Giữ chỗ đã hết hạn hoặc không còn khớp lựa chọn. Vui lòng quay lại để kiểm tra khả dụng và giữ chỗ theo luồng thuê.',
+    final session = TokenStorage.generation;
+    try {
+      final identity = await bloc.checkRentalIdentity();
+      if (!context.mounted || session != TokenStorage.generation) return;
+      if (!identity.isEligible) {
+        await showRentalIdentityNotice(context, identity, openIdentity: false);
+        return;
+      }
+      if (widget.beforeReservation || bloc.state.maGiuCho == null) {
+        if (context.canPop()) context.pop(true);
+        return;
+      }
+      final valid = await bloc.validateHeldReturnTime();
+      if (!context.mounted) return;
+      if (!valid) {
+        final issue = bloc.state.identityCheck;
+        if (issue != null) {
+          await showRentalIdentityNotice(context, issue, openIdentity: false);
+        }
+        return;
+      }
+      bloc.add(const LoadCustomerProfile());
+      context.pushReplacement('/rental-confirmation');
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Không thể kiểm tra hồ sơ mới nhất. Vui lòng thử lại.',
+            ),
           ),
-        ),
-      );
-      return;
+        );
+      }
+    } finally {
+      _continuing = false;
     }
-    bloc.add(const LoadCustomerProfile());
-    context.pushReplacement('/rental-confirmation');
   }
 
   void _showDebugDialog(BuildContext context) {
+    if (!kDebugMode) return;
     showDialog(
       context: context,
       builder:

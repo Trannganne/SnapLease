@@ -19,9 +19,6 @@ import 'package:rentcam/features/identity_verification/bloc/identity_verificatio
 import 'package:rentcam/features/identity_verification/bloc/identity_verification_state.dart';
 import 'package:rentcam/features/identity_verification/data/identity_verification_repository.dart';
 import 'package:rentcam/features/identity_verification/services/identity_scanner.dart';
-import 'package:rentcam/features/identity_verification/models/vnpt_ekyc.dart';
-import 'package:rentcam/features/identity_verification/bloc/vnpt_verification_cubit.dart';
-import 'package:rentcam/features/identity_verification/presentation/widgets/vnpt_verification_panel.dart';
 import 'package:rentcam/features/identity_verification/presentation/identity_verification_page.dart';
 import 'package:rentcam/features/rental/bloc/rental_bloc.dart';
 
@@ -96,6 +93,9 @@ class IdentityRepo extends IdentityVerificationRepository {
   Future<String> Function()? upload;
   bool savedConfirmed = true;
   @override
+  Future<RentalIdentityCheck> checkRentalIdentity() async =>
+      const RentalIdentityCheck(RentalIdentityStatus.pending);
+  @override
   Future<CustomerProfile> getCustomerProfile({String? sessionToken}) async =>
       CustomerProfile.fromJson({
         ...profile(),
@@ -119,6 +119,10 @@ class IdentityRepo extends IdentityVerificationRepository {
       'cccd': 'OFFLINE_ID',
       'ngaySinh': '1990-01-01',
       'ngayCap': '2020-01-01',
+      'gioiTinh': 'NAM',
+      'quocTich': 'VN',
+      'diaChiThuongTru': 'Offline address',
+      'noiCap': 'Offline issuer',
       'daXacNhanThongTin': savedConfirmed,
     }),
     documentId: 'OFFLINE_DOC',
@@ -478,9 +482,7 @@ void main() {
           findsOneWidget,
         );
         final button = find.text(
-          mode == 'account'
-              ? 'Quay lại Tài khoản'
-              : 'Tiếp tục xem xác nhận thuê',
+          mode == 'account' ? 'Quay lại Tài khoản' : 'Tiếp tục thuê',
         );
         await tester.ensureVisible(button);
         await tester.tap(button);
@@ -491,7 +493,10 @@ void main() {
           expect(find.text('Account destination'), findsOneWidget);
         }
         if (mode == 'rental') {
-          expect(find.text('Rental destination'), findsOneWidget);
+          expect(find.text('Rental destination'), findsNothing);
+          expect(find.text('Giấy tờ đang chờ xác minh'), findsOneWidget);
+          await tester.tap(find.text('Đã hiểu'));
+          await tester.pumpAndSettle();
         }
         if (mode == 'expired') {
           expect(find.text('Rental destination'), findsNothing);
@@ -821,106 +826,4 @@ void main() {
     await tick();
     expect(bloc.state.extractedData, isNull);
   });
-
-  if (VnptEkycConfig.enabled) {
-    testWidgets(
-      'VNPT-enabled confirmation keeps the selfie step before navigation',
-      (tester) async {
-        final repo = IdentityRepo()..savedConfirmed = false;
-        final identity = IdentityVerificationBloc(
-          scanner: Scanner(),
-          repository: repo,
-        );
-        final rental = Rental(repo);
-        addTearDown(identity.close);
-        addTearDown(rental.close);
-        final requests = <RequestOptions>[];
-        var backendStatus = 'CHO_XAC_MINH';
-        final interceptor = InterceptorsWrapper(
-          onRequest: (request, handler) {
-            requests.add(request);
-            if (request.method == 'GET' &&
-                request.path == '/api/giay-to/cua-toi') {
-              handler.resolve(
-                Response(
-                  requestOptions: request,
-                  statusCode: 200,
-                  data: [
-                    {
-                      'maGiayTo': 'OFFLINE_DOC',
-                      'loaiGiayTo': 'CCCD',
-                      'trangThaiXacMinh': backendStatus,
-                      'matTruocUrl': '/api/giay-to/anh/offline-front.png',
-                      'matSauUrl': '/api/giay-to/anh/offline-back.png',
-                      'ketQuaXacMinhTuDong': null,
-                    },
-                  ],
-                ),
-              );
-            } else {
-              handler.reject(DioException(requestOptions: request));
-            }
-          },
-        );
-        ApiClient.instance.interceptors.add(interceptor);
-        addTearDown(() => ApiClient.instance.interceptors.remove(interceptor));
-        await tester.pumpWidget(
-          MaterialApp(
-            home: MultiBlocProvider(
-              providers: [
-                BlocProvider<IdentityVerificationBloc>.value(value: identity),
-                BlocProvider<RentalBloc>.value(value: rental),
-              ],
-              child: const IdentityVerificationView(fromAccount: true),
-            ),
-          ),
-        );
-        await tester.runAsync(() => prepare(identity));
-        await tester.pump();
-        expect(identity.state.status, IdentityVerificationStatus.success);
-        expect(identity.state.isConsentAccepted, isTrue);
-        identity.add(ConfirmVerification());
-        await tester.pump();
-        await tester.pump();
-        await tester.runAsync(tick);
-        await tester.pump();
-        // Dio schedules request interception asynchronously. Advance the widget
-        // clock until the saved-document panel has completed its GET read.
-        for (
-          var i = 0;
-          i < 10 && find.text('Chụp chân dung').evaluate().isEmpty;
-          i++
-        ) {
-          await tester.pump(const Duration(milliseconds: 50));
-        }
-        expect(
-          identity.state.status,
-          IdentityVerificationStatus.verificationSuccess,
-        );
-        expect(find.text('Đối chiếu danh tính với VNPT'), findsOneWidget);
-        expect(find.text('Chụp chân dung'), findsOneWidget);
-        expect(
-          find.textContaining(
-            'chưa có quy trình camera thời gian thực/SDK VNPT',
-          ),
-          findsOneWidget,
-        );
-        expect(requests.every((request) => request.method == 'GET'), isTrue);
-        expect(repo.uploads, 1);
-        expect(repo.confirmations, 1);
-        backendStatus = 'HOP_LE';
-        final vnpt =
-            tester
-                .element(find.byType(VnptVerificationContent))
-                .read<VnptVerificationCubit>();
-        await tester.runAsync(vnpt.load);
-        await tester.pump();
-        await tester.pump();
-        expect(identity.state.savedDocumentStatus, 'HOP_LE');
-        expect(find.text('Xác minh danh tính thành công.'), findsOneWidget);
-        expect(find.textContaining('Chờ nhân viên xác minh'), findsNothing);
-        expect(tester.takeException(), isNull);
-      },
-    );
-  }
 }

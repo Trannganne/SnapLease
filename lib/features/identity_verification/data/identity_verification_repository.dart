@@ -6,6 +6,9 @@ import 'package:dio/dio.dart';
 import '../services/identity_scanner.dart';
 import '../../../domain/entities/customer_profile.dart';
 import '../models/vnpt_ekyc.dart';
+import '../models/rental_identity_check.dart';
+
+export '../models/rental_identity_check.dart';
 
 class IdentityVerificationRepository {
   final Dio _dio;
@@ -241,6 +244,55 @@ class IdentityVerificationRepository {
     if (documents.isEmpty) return null;
     final latest = documents.first as Map;
     return latest['trangThaiXacMinh'] as String?;
+  }
+
+  // Read on every continuation. OCR/customer confirmation never grants approval.
+  Future<RentalIdentityCheck> checkRentalIdentity() async {
+    final generation = TokenStorage.generation;
+    final token = await TokenStorage.getToken();
+    if (token == null || TokenStorage.isChanging) {
+      throw const IdentityRequestFailure('Vui lòng đăng nhập lại.');
+    }
+    final profile = await getCustomerProfile(sessionToken: token);
+    final Response response;
+    try {
+      response = await _dio.get(
+        '/api/giay-to/cua-toi',
+        options: _sessionOptions(token),
+      );
+    } on DioException {
+      throw const IdentityRequestFailure(
+        'Không thể kiểm tra giấy tờ mới nhất. Vui lòng thử lại.',
+      );
+    }
+    if (TokenStorage.isChanging || generation != TokenStorage.generation) {
+      throw const IdentityRequestFailure('Phiên đăng nhập đã thay đổi.');
+    }
+    final documents = response.data as List;
+    // This endpoint orders newest first, exactly as contract creation does.
+    final latest = documents.isEmpty ? null : documents.first as Map;
+    if (latest?['trangThaiXacMinh'] == 'CHO_XAC_MINH') {
+      return const RentalIdentityCheck(RentalIdentityStatus.pending);
+    }
+    if (latest?['trangThaiXacMinh'] == 'TU_CHOI') {
+      return RentalIdentityCheck(
+        RentalIdentityStatus.rejected,
+        reason: (latest?['ghiChu'] as String?)?.trim(),
+      );
+    }
+    bool nonBlank(Object? value) => value is String && value.trim().isNotEmpty;
+    final eligible =
+        profile.isCompleteForRental &&
+        latest?['trangThaiXacMinh'] == 'HOP_LE' &&
+        latest?['loaiGiayTo'] == 'CCCD' &&
+        latest?['soGiayTo'] == profile.cccd &&
+        nonBlank(latest?['matTruocUrl']) &&
+        nonBlank(latest?['matSauUrl']);
+    return RentalIdentityCheck(
+      eligible
+          ? RentalIdentityStatus.eligible
+          : RentalIdentityStatus.incomplete,
+    );
   }
 
   Future<

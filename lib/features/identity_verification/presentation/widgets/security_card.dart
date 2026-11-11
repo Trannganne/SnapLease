@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import '../../../../core/widgets/app_text.dart';
-import '../../models/vnpt_ekyc.dart';
 
 class SecurityCard extends StatelessWidget {
   final bool isCompleted;
@@ -31,18 +30,14 @@ class SecurityCard extends StatelessWidget {
               children: [
                 if (isCompleted) ...[
                   AppText(
-                    VnptEkycConfig.enabled
-                        ? 'Kết quả xác minh được xác nhận từ máy chủ'
-                        : 'Giấy tờ được kiểm tra bởi nhân viên',
+                    'Trích xuất thông tin bằng OCR/QR',
                     fontWeight: FontWeight.bold,
                     color: Theme.of(context).colorScheme.primary,
                     fontSize: 12,
                   ),
                   SizedBox(height: 4),
                   AppText(
-                    VnptEkycConfig.enabled
-                        ? 'OCR hỗ trợ trích xuất thông tin. Danh tính chỉ được xác minh khi máy chủ trả trạng thái HOP_LE.'
-                        : 'OCR hỗ trợ trích xuất thông tin. Danh tính chỉ được xác minh sau khi nhân viên duyệt.',
+                    'OCR/QR chỉ hỗ trợ trích xuất thông tin. Trạng thái giấy tờ do máy chủ quản lý.',
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
                     fontSize: 12,
                   ),
