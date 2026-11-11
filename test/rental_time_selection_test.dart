@@ -12,6 +12,8 @@ import 'package:rentcam/features/cart/data/repositories/dio_cart_repository.dart
 import 'package:rentcam/features/cart/domain/models/cart_item_model.dart';
 import 'package:rentcam/features/cart/presentation/widgets/cart_item_card.dart';
 
+import 'helpers/branch_working_hours_fixture.dart';
+
 Future<void> selectTime(
   WidgetTester tester,
   String key,
@@ -22,6 +24,30 @@ Future<void> selectTime(
   await tester.ensureVisible(button);
   await tester.tap(button);
   await tester.pumpAndSettle();
+  if (key == 'rental-return-time') {
+    final selectedHour = int.parse(hour);
+    tester
+        .widget<DropdownButton<int>>(
+          find.descendant(
+            of: find.byKey(const ValueKey('return-hour')),
+            matching: find.byType(DropdownButton<int>),
+          ),
+        )
+        .onChanged!(selectedHour);
+    await tester.pump();
+    tester
+        .widget<DropdownButton<int>>(
+          find.descendant(
+            of: find.byKey(ValueKey('return-minute-$selectedHour')),
+            matching: find.byType(DropdownButton<int>),
+          ),
+        )
+        .onChanged!(selectedHour * 60 + int.parse(minute));
+    await tester.pump();
+    await tester.tap(find.widgetWithText(TextButton, 'Xác nhận'));
+    await tester.pumpAndSettle();
+    return;
+  }
   expect(find.byType(TimePickerDialog), findsOneWidget);
   final fields = find.descendant(
     of: find.byType(TimePickerDialog),
@@ -133,6 +159,16 @@ void main() {
     requests = [];
     availability = InterceptorsWrapper(
       onRequest: (options, handler) {
+        if (options.path == '/api/cua-hang/CNTEST/lich-lam-viec') {
+          handler.resolve(
+            Response(
+              requestOptions: options,
+              statusCode: 200,
+              data: workingHoursFixture('CNTEST'),
+            ),
+          );
+          return;
+        }
         requests.add(options);
         expect(options.method, 'GET');
         expect(options.path, '/api/lich-trong/thang');

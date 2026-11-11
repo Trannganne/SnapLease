@@ -1,3 +1,4 @@
+import 'package:rentcam/core/network/customer_error_message.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'dart:async';
 import '../../../core/storage/token_storage.dart';
@@ -5,9 +6,11 @@ import '../data/repositories/mock_cart_repository.dart';
 import '../domain/repositories/cart_repository.dart';
 import 'cart_event.dart';
 import 'cart_state.dart';
+import '../../identity_verification/data/identity_verification_repository.dart';
 
 class CartBloc extends Bloc<CartEvent, CartState> {
   final CartRepository repository;
+  final IdentityVerificationRepository _identityRepository;
   StreamSubscription<void>? _session;
   int _generation = 0;
   int _loadRequest = 0;
@@ -18,8 +21,13 @@ class CartBloc extends Bloc<CartEvent, CartState> {
     return super.close();
   }
 
-  CartBloc({required this.repository, CartState? initialState})
-    : super(initialState ?? const CartState()) {
+  CartBloc({
+    required this.repository,
+    CartState? initialState,
+    IdentityVerificationRepository? identityRepository,
+  }) : _identityRepository =
+           identityRepository ?? IdentityVerificationRepository(),
+       super(initialState ?? const CartState()) {
     on<CartStarted>(_onStarted);
     on<CartItemPeriodOrBranchChanged>((event, emit) async {
       if (state.checkingOut ||
@@ -55,7 +63,7 @@ class CartBloc extends Bloc<CartEvent, CartState> {
         emit(
           state.copyWith(
             updatingItemIds: {...state.updatingItemIds}..remove(item.id),
-            errorMessage: e.toString(),
+            errorMessage: customerErrorMessage(e),
           ),
         );
       }
@@ -80,7 +88,7 @@ class CartBloc extends Bloc<CartEvent, CartState> {
         }
       } catch (e) {
         if (!isClosed && generation == _generation) {
-          emit(state.copyWith(errorMessage: e.toString()));
+          emit(state.copyWith(errorMessage: customerErrorMessage(e)));
         }
       }
     });
@@ -104,13 +112,24 @@ class CartBloc extends Bloc<CartEvent, CartState> {
           state.items.where((i) => i.isSelected && i.isAvailable).toList();
       emit(state.copyWith(checkingOut: true));
       try {
+        final identity = await _identityRepository.checkRentalIdentity();
+        if (isClosed || generation != _generation) return;
+        if (!identity.isEligible) {
+          emit(state.copyWith(checkingOut: false, identityCheck: identity));
+          return;
+        }
         final checkout = await repository.checkout(selected);
         if (!isClosed && generation == _generation) {
           emit(state.copyWith(checkingOut: false, checkout: checkout));
         }
       } catch (e) {
         if (!isClosed && generation == _generation) {
-          emit(state.copyWith(checkingOut: false, errorMessage: e.toString()));
+          emit(
+            state.copyWith(
+              checkingOut: false,
+              errorMessage: customerErrorMessage(e),
+            ),
+          );
         }
       }
     });
@@ -146,7 +165,12 @@ class CartBloc extends Bloc<CartEvent, CartState> {
         return;
       }
       if (event.isRefresh) {
-        emit(state.copyWith(isRefreshing: false, errorMessage: e.toString()));
+        emit(
+          state.copyWith(
+            isRefreshing: false,
+            errorMessage: customerErrorMessage(e),
+          ),
+        );
       } else {
         emit(
           state.copyWith(
@@ -197,7 +221,7 @@ class CartBloc extends Bloc<CartEvent, CartState> {
       emit(
         state.copyWith(
           updatingItemIds: remainingIds,
-          errorMessage: e.toString(),
+          errorMessage: customerErrorMessage(e),
         ),
       );
     }
@@ -224,7 +248,7 @@ class CartBloc extends Bloc<CartEvent, CartState> {
       emit(state.copyWith(items: newItems));
     } catch (e) {
       if (isClosed || generation != _generation) return;
-      emit(state.copyWith(errorMessage: e.toString()));
+      emit(state.copyWith(errorMessage: customerErrorMessage(e)));
     }
   }
 
@@ -266,7 +290,7 @@ class CartBloc extends Bloc<CartEvent, CartState> {
       emit(
         state.copyWith(
           updatingItemIds: remainingIds,
-          errorMessage: e.toString(),
+          errorMessage: customerErrorMessage(e),
         ),
       );
     }

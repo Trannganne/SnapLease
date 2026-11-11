@@ -1,4 +1,8 @@
+import '../../../rental/domain/rental_quote.dart';
+
 class CartItemModel {
+  final Map<String, dynamic>? priceQuote;
+  final RentalPromotion? promotion;
   final String? version;
   final num? serverRentalTotal;
   final num? serverDepositTotal;
@@ -20,6 +24,8 @@ class CartItemModel {
   final String? unavailableReason;
 
   const CartItemModel({
+    this.priceQuote,
+    this.promotion,
     this.version,
     this.serverRentalTotal,
     this.serverDepositTotal,
@@ -66,10 +72,19 @@ class CartItemModel {
     bool? isAvailable,
     String? unavailableReason,
   }) {
+    final changesPrice =
+        quantity != null ||
+        startDate != null ||
+        endDate != null ||
+        branchId != null ||
+        modelId != null ||
+        dailyPrice != null;
     return CartItemModel(
+      priceQuote: changesPrice ? null : priceQuote,
+      promotion: changesPrice ? null : promotion,
       version: version,
-      serverRentalTotal: quantity == null ? serverRentalTotal : null,
-      serverDepositTotal: quantity == null ? serverDepositTotal : null,
+      serverRentalTotal: changesPrice ? null : serverRentalTotal,
+      serverDepositTotal: changesPrice ? null : serverDepositTotal,
       id: id ?? this.id,
       branchId: branchId ?? this.branchId,
       branchName: branchName ?? this.branchName,

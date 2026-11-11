@@ -1,6 +1,7 @@
 import '../../../core/widgets/snap_loading_view.dart';
 import '../../../core/formatters/app_money_formatter.dart';
 import 'package:flutter/material.dart';
+import '../../identity_verification/presentation/rental_identity_notice.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -493,9 +494,66 @@ class RentalConfirmationView extends StatelessWidget {
                           current.isCreatingContract ||
                       previous.createContractError !=
                           current.createContractError ||
+                      previous.contractPriceReview !=
+                          current.contractPriceReview ||
+                      (previous.identityCheck != current.identityCheck &&
+                          current.identityCheck != null) ||
                       previous.contractId != current.contractId,
-              listener: (context, state) {
-                if (state.createContractError != null) {
+              listener: (context, state) async {
+                if (ModalRoute.of(context)?.isCurrent == false) return;
+                if (state.identityCheck != null) {
+                  final ready = await showRentalIdentityNotice(
+                    context,
+                    state.identityCheck!,
+                  );
+                  if (ready && context.mounted) {
+                    context.read<RentalBloc>().add(const CreateContract());
+                  }
+                  return;
+                }
+                final review = state.contractPriceReview;
+                if (review != null && !state.isCreatingContract) {
+                  await showDialog<void>(
+                    context: context,
+                    barrierDismissible: false,
+                    builder:
+                        (dialogContext) => PopScope(
+                          canPop: false,
+                          child: AlertDialog(
+                            title: Text(
+                              review.verified
+                                  ? 'Giá hợp đồng đã thay đổi'
+                                  : 'Cần kiểm tra giá hợp đồng',
+                            ),
+                            content: Text(
+                              review.verified
+                                  ? 'Hợp đồng đã được tạo với giá được xác nhận.\n'
+                                      'Tiền thuê: ${currencyFormatter.format(review.quotedRental)} → ${currencyFormatter.format(review.rental)}\n'
+                                      'Tiền cọc: ${currencyFormatter.format(review.quotedDeposit)} → ${currencyFormatter.format(review.deposit)}\n'
+                                      'Vui lòng xem lại trước khi ký hoặc thanh toán.'
+                                  : 'Hợp đồng đã được tạo nhưng chưa tải đủ tiền thuê và tiền cọc để đối chiếu. Kiểm tra lại giá trước khi tiếp tục.',
+                            ),
+                            actions: [
+                              TextButton(
+                                onPressed: () {
+                                  Navigator.of(dialogContext).pop();
+                                  context.read<RentalBloc>().add(
+                                    review.verified
+                                        ? const AcknowledgeContractPrice()
+                                        : const RetryContractPriceCheck(),
+                                  );
+                                },
+                                child: Text(
+                                  review.verified
+                                      ? 'Đã xem giá, mở hợp đồng'
+                                      : 'Kiểm tra lại giá',
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                  );
+                } else if (state.createContractError != null) {
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(content: Text(state.createContractError!)),
                   );
@@ -688,15 +746,18 @@ class RentalConfirmationView extends StatelessWidget {
                                       ],
                                     ),
                                   ),
-                                  AppText(
-                                    state.isChecking
-                                        ? 'Đang tính...'
-                                        : state.checkError != null
-                                        ? 'Lỗi'
-                                        : '${currencyFormatter.format(state.dailyPrice)} / ngày',
-                                    fontWeight: FontWeight.bold,
-                                    color:
-                                        Theme.of(context).colorScheme.primary,
+                                  Flexible(
+                                    child: AppText(
+                                      state.isChecking
+                                          ? 'Đang tính...'
+                                          : state.checkError != null
+                                          ? 'Lỗi'
+                                          : 'Tổng ${currencyFormatter.format(state.dailyPrice)} / ngày',
+                                      fontWeight: FontWeight.bold,
+                                      textAlign: TextAlign.right,
+                                      color:
+                                          Theme.of(context).colorScheme.primary,
+                                    ),
                                   ),
                                 ],
                               ),
@@ -1143,7 +1204,9 @@ class RentalConfirmationView extends StatelessWidget {
                                         children: [
                                           Expanded(
                                             child: AppText(
-                                              'Giá thuê:\n${currencyFormatter.format(state.dailyPrice)} x ${state.rentalDays} ngày',
+                                              state.hasOriginalPrice
+                                                  ? 'Giá thuê trước giảm:\nTổng ${currencyFormatter.format(state.dailyPrice)} x ${state.rentalDays} ngày'
+                                                  : 'Tiền thuê theo báo giá:',
                                               color:
                                                   Theme.of(context)
                                                       .colorScheme
@@ -1165,6 +1228,60 @@ class RentalConfirmationView extends StatelessWidget {
                                           ),
                                         ],
                                       ),
+                                      if (state.catalogDiscountAmount > 0) ...[
+                                        const SizedBox(height: 8),
+                                        Row(
+                                          children: [
+                                            const Expanded(
+                                              child: AppText(
+                                                'Giảm giá catalog:',
+                                                color: Colors.green,
+                                                fontSize: 13,
+                                              ),
+                                            ),
+                                            const SizedBox(width: 12),
+                                            AppText(
+                                              '-${currencyFormatter.format(state.catalogDiscountAmount)}',
+                                              color: Colors.green,
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                      if (state.showPromotion) ...[
+                                        const SizedBox(height: 8),
+                                        Row(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.spaceBetween,
+                                          children: [
+                                            Expanded(
+                                              child: AppText(
+                                                state.promotionLabel,
+                                                color: Colors.green,
+                                                fontSize: 13,
+                                              ),
+                                            ),
+                                            const SizedBox(width: 12),
+                                            Expanded(
+                                              child: Align(
+                                                alignment:
+                                                    Alignment.centerRight,
+                                                child: AppText(
+                                                  '-${currencyFormatter.format(state.discountAmount)}',
+                                                  color: Colors.green,
+                                                  fontWeight: FontWeight.w500,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                      if (state.promotionDetailsMissing) ...[
+                                        const SizedBox(height: 8),
+                                        const AppText(
+                                          'Báo giá chưa có đủ thông tin khuyến mãi. Tiền thuê bên dưới theo báo giá hiện tại.',
+                                          fontSize: 12,
+                                        ),
+                                      ],
                                       const SizedBox(height: 8),
                                       Row(
                                         mainAxisAlignment:
@@ -1172,32 +1289,9 @@ class RentalConfirmationView extends StatelessWidget {
                                         children: [
                                           Expanded(
                                             child: AppText(
-                                              'Ưu đãi thành viên mới (-${state.discountPercent}%):',
-                                              color: Colors.green,
-                                              fontSize: 13,
-                                            ),
-                                          ),
-                                          const SizedBox(width: 12),
-                                          Expanded(
-                                            child: Align(
-                                              alignment: Alignment.centerRight,
-                                              child: AppText(
-                                                '-${currencyFormatter.format(state.discountAmount)}',
-                                                color: Colors.green,
-                                                fontWeight: FontWeight.w500,
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                      const SizedBox(height: 8),
-                                      Row(
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.spaceBetween,
-                                        children: [
-                                          Expanded(
-                                            child: const AppText(
-                                              'Tiền thuê sau giảm:',
+                                              state.promotionDetailsMissing
+                                                  ? 'Tiền thuê theo báo giá:'
+                                                  : 'Tiền thuê sau giảm:',
                                               fontWeight: FontWeight.bold,
                                               fontSize: 13,
                                             ),

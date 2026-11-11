@@ -16,8 +16,11 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:table_calendar/table_calendar.dart';
 import 'package:rentcam/core/widgets/reservation_timer.dart';
 import 'package:rentcam/features/rental_confirmation/presentation/bottom_sheets/change_branch_bottom_sheet.dart';
+import 'helpers/branch_working_hours_fixture.dart';
+import 'helpers/rental_identity_fixture.dart';
 
 class _Rental extends RentalBloc {
+  _Rental() : super(identityRepository: ApprovedRentalIdentityRepository());
   void show(RentalState value) => emit(value);
 }
 
@@ -78,7 +81,9 @@ void main() {
       onRequest: (options, handler) async {
         calls.add(options);
         Object data;
-        if (options.path == '/api/gio-hang/giu-cho/GC-OFFLINE' &&
+        if (options.path.endsWith('/lich-lam-viec')) {
+          data = workingHoursFixture(options.path.split('/')[3]);
+        } else if (options.path == '/api/gio-hang/giu-cho/GC-OFFLINE' &&
             options.method == 'PUT') {
           if (slowEdit != null &&
               calls.where((r) => r.method == 'PUT').length == 1) {
@@ -164,7 +169,11 @@ void main() {
             'phanTramGiamGia': 0,
           };
         } else if (options.path == '/api/giu-cho/GC-OFFLINE/xac-nhan-thue') {
-          data = {'maHopDong': 'HD-OFFLINE'};
+          data = {
+            'maHopDong': 'HD-OFFLINE',
+            'tongTien': bloc.state.rentalAfterDiscount,
+            'tongTienCoc': bloc.state.deposit,
+          };
         } else if (options.path == '/api/lich-trong/thang') {
           final year = options.queryParameters['nam'] as int;
           final month = options.queryParameters['thang'] as int;
@@ -812,7 +821,9 @@ void main() {
               item(),
             ], version: edited ? 'new-version' : null);
             Object data;
-            if (request.path == '/api/gio-hang') {
+            if (request.path.endsWith('/lich-lam-viec')) {
+              data = workingHoursFixture(request.path.split('/')[3]);
+            } else if (request.path == '/api/gio-hang') {
               data = current['cartItems']!;
             } else if (request.method == 'POST' &&
                 request.path == '/api/gio-hang/checkout') {

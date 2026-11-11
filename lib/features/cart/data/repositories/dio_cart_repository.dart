@@ -4,12 +4,14 @@ import 'package:dio/dio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 import '../../../../core/network/api_client.dart';
+import '../../../rental/domain/rental_quote.dart';
 import '../../../../core/formatters/rental_time_formatter.dart';
 import '../../../../core/storage/token_storage.dart';
 import '../../domain/models/cart_item_model.dart';
 import '../../domain/repositories/cart_repository.dart';
 import '../../../../domain/entities/device_detail.dart';
 import '../../../device_detail/data/device_detail_repository.dart';
+import '../../../branches/data/branch_working_hours_repository.dart';
 
 class CartFailure implements Exception {
   final String message;
@@ -70,6 +72,23 @@ class DioCartRepository extends CartRepository {
 
   static String localTime(DateTime d) => RentalTimeFormatter.wallClock(d);
 
+  Future<void> _validateReturnTime(
+    String branchId,
+    DateTime returnDate, {
+    DateTime? pickupDate,
+  }) async {
+    final generation = _generation;
+    final token = await TokenStorage.getToken();
+    await BranchWorkingHoursRepository(
+      dio: dio,
+    ).validateReturnTime(branchId, returnDate, pickupDate: pickupDate);
+    if (generation != _generation ||
+        TokenStorage.isChanging ||
+        token != await TokenStorage.getToken()) {
+      throw const CartFailure('Phiên đăng nhập đã thay đổi.');
+    }
+  }
+
   Future<Map<String, dynamic>> getHeldCart(String id) => _session(
     () async => Map<String, dynamic>.from(
       (await dio.get('/api/giu-cho/$id')).data as Map,
@@ -89,6 +108,7 @@ class DioCartRepository extends CartRepository {
         uncertain: false,
       );
     }
+    await _validateReturnTime(branchId, dropoff, pickupDate: pickup);
     try {
       final response = await dio.put(
         '/api/gio-hang/giu-cho/$id',
@@ -116,6 +136,8 @@ class DioCartRepository extends CartRepository {
   static CartItemModel fromJson(Map<String, dynamic> j) {
     final q = j['baoGia'] as Map;
     return CartItemModel(
+      priceQuote: Map<String, dynamic>.unmodifiable(q),
+      promotion: RentalPromotion.parse(j['khuyenMai']),
       id: j['maChiTietGioHang'] as String,
       version: j['phienBan'] as String?,
       branchId: j['maCuaHang'] as String,
@@ -192,6 +214,13 @@ class DioCartRepository extends CartRepository {
     DateTime? end,
     String? branchId,
   }) async {
+    if (start != null || end != null || branchId != null) {
+      await _validateReturnTime(
+        branchId ?? item.branchId,
+        end ?? item.endDate,
+        pickupDate: start ?? item.startDate,
+      );
+    }
     final updated = await _session(
       () async => fromJson(
         Map<String, dynamic>.from(
@@ -326,6 +355,11 @@ class DioCartRepository extends CartRepository {
       }
       key = previous['key'] as String;
     } else {
+      await _validateReturnTime(
+        items.first.branchId,
+        items.first.endDate,
+        pickupDate: items.first.startDate,
+      );
       await prefs.setString(
         markerKey,
         jsonEncode({'key': key, 'payload': payload}),

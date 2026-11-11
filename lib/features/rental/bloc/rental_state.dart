@@ -4,6 +4,8 @@ import '../../../core/formatters/rental_time_formatter.dart';
 import '../../../domain/entities/device_detail.dart';
 import '../../../domain/entities/customer_profile.dart';
 import '../../cart/domain/models/cart_item_model.dart';
+import '../domain/rental_quote.dart';
+import '../../identity_verification/models/rental_identity_check.dart';
 
 class RentalState extends Equatable {
   final List<CartItemModel> cartItems;
@@ -42,11 +44,13 @@ class RentalState extends Equatable {
   final CustomerProfile? customerProfile;
   final bool isLoadingProfile;
   final String? profileError;
+  final RentalIdentityCheck? identityCheck;
 
   // Contract
   final bool isCreatingContract;
   final String? contractId;
   final String? createContractError;
+  final ContractPriceReview? contractPriceReview;
 
   const RentalState({
     this.cartItems = const [],
@@ -80,9 +84,11 @@ class RentalState extends Equatable {
     this.customerProfile,
     this.isLoadingProfile = false,
     this.profileError,
+    this.identityCheck,
     this.isCreatingContract = false,
     this.contractId,
     this.createContractError,
+    this.contractPriceReview,
   });
 
   bool get isValidToRent {
@@ -96,6 +102,8 @@ class RentalState extends Equatable {
         availableQuantity != null &&
         availableQuantity! >= quantity &&
         priceQuote != null &&
+        pricing.validationError == null &&
+        contractPriceReview == null &&
         !cartEditNeedsReconciliation &&
         !isReservationExpired &&
         !isSyncingReservation &&
@@ -119,10 +127,11 @@ class RentalState extends Equatable {
         quantity > 0;
   }
 
-  // Getters for RentalConfirmationPage compatibility
-  // Must only be accessed when priceQuote != null (i.e. isValidToRent == true)
+  RentalPricing get pricing =>
+      RentalPricing.fromJson(priceQuote!, quantity: quantity);
+
   int get rentalDays {
-    if (priceQuote != null) return priceQuote!['soNgayTinhPhi'];
+    if (priceQuote != null) return pricing.days;
     if (AppConfig.enableDemoMode) {
       if (pickupDate != null && returnDate != null) {
         final diff = returnDate!.difference(pickupDate!).inDays;
@@ -134,36 +143,39 @@ class RentalState extends Equatable {
   }
 
   num get dailyPrice {
-    if (priceQuote != null) return priceQuote!['giaThueNgay'] as num;
+    if (priceQuote != null) return pricing.dailyTotal;
     if (AppConfig.enableDemoMode) return 500000;
     throw StateError('Chưa có báo giá từ server');
   }
 
   num get subtotal {
-    if (priceQuote != null) return priceQuote!['tongTienThue'] as num;
+    if (priceQuote != null) return pricing.originalRental;
     if (AppConfig.enableDemoMode) return dailyPrice * rentalDays * quantity;
     throw StateError('Chưa có báo giá từ server');
   }
 
-  int get discountPercent {
-    if (priceQuote != null) {
-      return (priceQuote!['phanTramGiamGia'] as num).toInt();
-    }
-    if (AppConfig.enableDemoMode) return 5;
-    throw StateError('Chưa có báo giá từ server');
-  }
-
+  num? get discountPercent =>
+      priceQuote == null ? null : pricing.promotionPercent;
   num get discountAmount =>
-      priceQuote == null ? 0 : dailyPrice * rentalDays * quantity - subtotal;
-  num get rentalAfterDiscount => subtotal;
+      priceQuote == null ? 0 : pricing.promotionDiscount ?? 0;
+  num get catalogDiscountAmount =>
+      priceQuote == null ? 0 : pricing.catalogDiscount ?? 0;
+  bool get showPromotion => priceQuote != null && pricing.showPromotion;
+  String get promotionLabel => pricing.promotionLabel;
+  bool get hasOriginalPrice => priceQuote != null && pricing.hasOriginal;
+  bool get promotionDetailsMissing =>
+      priceQuote != null &&
+      !pricing.catalogOnly &&
+      (!pricing.hasPromotionMetadata || !pricing.hasCatalog);
+  num get rentalAfterDiscount => priceQuote == null ? subtotal : pricing.rental;
 
   num get deposit {
-    if (priceQuote != null) return priceQuote!['tongTienCoc'] as num;
+    if (priceQuote != null) return pricing.deposit;
     if (AppConfig.enableDemoMode) return 5000000 * quantity;
     throw StateError('Chưa có báo giá từ server');
   }
 
-  num get totalPayment => rentalAfterDiscount + deposit;
+  num get totalPayment => RentalMoney.sum([rentalAfterDiscount, deposit]);
 
   RentalState copyWith({
     List<CartItemModel>? cartItems,
@@ -195,11 +207,14 @@ class RentalState extends Equatable {
     CustomerProfile? customerProfile,
     bool? isLoadingProfile,
     String? profileError,
+    RentalIdentityCheck? identityCheck,
     bool? showInsufficientDeviceDialog,
     bool? showBranchNotFoundDialog,
     bool? isCreatingContract,
     String? contractId,
     String? createContractError,
+    ContractPriceReview? contractPriceReview,
+    bool clearContractPriceReview = false,
     bool clearAvailability = false,
     bool clearReservation = false,
     bool clearContract = false,
@@ -264,6 +279,7 @@ class RentalState extends Equatable {
       customerProfile: customerProfile ?? this.customerProfile,
       isLoadingProfile: isLoadingProfile ?? this.isLoadingProfile,
       profileError: profileError,
+      identityCheck: identityCheck,
       showInsufficientDeviceDialog:
           showInsufficientDeviceDialog ?? this.showInsufficientDeviceDialog,
       showBranchNotFoundDialog:
@@ -271,6 +287,10 @@ class RentalState extends Equatable {
       isCreatingContract: isCreatingContract ?? this.isCreatingContract,
       contractId: clearContract ? null : (contractId ?? this.contractId),
       createContractError: clearContract ? null : createContractError,
+      contractPriceReview:
+          clearContract || clearContractPriceReview || clearReservation
+              ? null
+              : (contractPriceReview ?? this.contractPriceReview),
     );
   }
 
@@ -305,10 +325,12 @@ class RentalState extends Equatable {
     customerProfile,
     isLoadingProfile,
     profileError,
+    identityCheck,
     showInsufficientDeviceDialog,
     showBranchNotFoundDialog,
     isCreatingContract,
     contractId,
     createContractError,
+    contractPriceReview,
   ];
 }

@@ -1,3 +1,4 @@
+import 'package:rentcam/core/network/customer_error_message.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
@@ -16,6 +17,7 @@ import 'widgets/cart_summary_footer.dart';
 import '../../../core/widgets/app_availability_calendar.dart';
 import '../../rental_confirmation/presentation/bottom_sheets/change_branch_bottom_sheet.dart';
 import '../domain/models/cart_item_model.dart';
+import '../../identity_verification/presentation/rental_identity_notice.dart';
 
 class CartPage extends StatefulWidget {
   final bool isPreview;
@@ -74,7 +76,7 @@ class _CartPageState extends State<CartPage> {
       if (mounted) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text(e.toString())));
+        ).showSnackBar(SnackBar(content: Text(customerErrorMessage(e))));
       }
     } finally {
       if (mounted) setState(() => _loadingBranches = false);
@@ -174,6 +176,16 @@ class _CartPageState extends State<CartPage> {
 
     return BlocListener<CartBloc, CartState>(
       listener: (context, state) async {
+        if (state.identityCheck != null) {
+          final ready = await showRentalIdentityNotice(
+            context,
+            state.identityCheck!,
+          );
+          if (ready && context.mounted) {
+            context.read<CartBloc>().add(const CartCheckoutRequested());
+          }
+          return;
+        }
         if (state.errorMessage != null) {
           ScaffoldMessenger.of(
             context,
@@ -191,11 +203,7 @@ class _CartPageState extends State<CartPage> {
           final rental = await ready;
           if (!context.mounted) return;
           if (rental.maGiuCho != null) {
-            await context.push(
-              rental.daXacNhanThongTin
-                  ? '/rental-confirmation'
-                  : '/identity-verification',
-            );
+            await context.push('/rental-confirmation');
             if (context.mounted) {
               context.read<CartBloc>().add(const CartStarted(isRefresh: true));
             }

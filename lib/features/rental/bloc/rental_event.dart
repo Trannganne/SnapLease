@@ -83,6 +83,14 @@ class CreateContract extends RentalEvent {
   const CreateContract();
 }
 
+class AcknowledgeContractPrice extends RentalEvent {
+  const AcknowledgeContractPrice();
+}
+
+class RetryContractPriceCheck extends RentalEvent {
+  const RetryContractPriceCheck();
+}
+
 class CreateReservation extends RentalEvent {
   const CreateReservation();
 }

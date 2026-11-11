@@ -1,6 +1,7 @@
 import '../domain/models/cart_branch_group_model.dart';
 import '../domain/models/cart_item_model.dart';
 import '../domain/models/cart_summary_model.dart';
+import '../../identity_verification/models/rental_identity_check.dart';
 
 enum CartStatus { initial, loading, loaded, failure }
 
@@ -13,6 +14,7 @@ class CartState {
   final String? errorMessage;
   final bool checkingOut;
   final Map<String, dynamic>? checkout;
+  final RentalIdentityCheck? identityCheck;
 
   const CartState({
     this.status = CartStatus.initial,
@@ -23,6 +25,7 @@ class CartState {
     this.errorMessage,
     this.checkingOut = false,
     this.checkout,
+    this.identityCheck,
   });
 
   CartSummaryModel get summary => CartSummaryModel.fromItems(items);
@@ -58,6 +61,7 @@ class CartState {
     String? errorMessage,
     bool? checkingOut,
     Map<String, dynamic>? checkout,
+    RentalIdentityCheck? identityCheck,
   }) {
     return CartState(
       status: status ?? this.status,
@@ -68,6 +72,7 @@ class CartState {
       errorMessage: errorMessage,
       checkingOut: checkingOut ?? this.checkingOut,
       checkout: checkout,
+      identityCheck: identityCheck,
     );
   }
 }

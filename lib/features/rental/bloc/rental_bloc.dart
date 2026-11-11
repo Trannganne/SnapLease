@@ -1,3 +1,4 @@
+import 'package:rentcam/core/network/customer_error_message.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'dart:async';
 import '../../../core/storage/token_storage.dart';
@@ -11,9 +12,16 @@ import '../../identity_verification/data/identity_verification_repository.dart';
 import '../../cart/data/repositories/dio_cart_repository.dart';
 import '../../../domain/entities/device_detail.dart';
 import '../../cart/domain/models/cart_item_model.dart';
+import '../domain/rental_quote.dart';
+import '../../branches/domain/branch_working_hours.dart';
 
 export 'rental_event.dart';
 export 'rental_state.dart';
+
+class _ValidateHeldReturnTime extends RentalEvent {
+  final Completer<bool> result;
+  const _ValidateHeldReturnTime(this.result);
+}
 
 class RentalBloc extends Bloc<RentalEvent, RentalState> {
   int _sessionGeneration = 0;
@@ -21,6 +29,75 @@ class RentalBloc extends Bloc<RentalEvent, RentalState> {
   int _holdGeneration = 0;
   bool _editingHold = false;
   UpdateCartHold? _queuedHoldEdit;
+
+  Future<RentalIdentityCheck> checkRentalIdentity() =>
+      _identityRepository.checkRentalIdentity();
+
+  Future<bool> validateHeldReturnTime() {
+    if (isClosed) return Future.value(false);
+    final result = Completer<bool>();
+    add(_ValidateHeldReturnTime(result));
+    return result.future;
+  }
+
+  Future<bool> _validateHeldReturnTime(Emitter<RentalState> emit) async {
+    final before = state;
+    if (isClosed ||
+        before.maGiuCho == null ||
+        !before.isValidToRent ||
+        before.isCreatingReservation ||
+        before.isCreatingContract) {
+      return false;
+    }
+    final session = _sessionGeneration;
+    final revision = _availabilityGeneration;
+    final hold = _holdGeneration;
+    bool current() =>
+        !isClosed &&
+        !emit.isDone &&
+        session == _sessionGeneration &&
+        revision == _availabilityGeneration &&
+        hold == _holdGeneration &&
+        state.maGiuCho == before.maGiuCho;
+    emit(before.copyWith(isChecking: true));
+    try {
+      final identity = await checkRentalIdentity();
+      if (!current()) return false;
+      if (!identity.isEligible) {
+        emit(state.copyWith(isChecking: false, identityCheck: identity));
+        return false;
+      }
+      await _repository.validateExpectedReturnTime(
+        before.branchId!,
+        before.returnDate!,
+        pickupDate: before.pickupDate!,
+      );
+      if (!current()) return false;
+      final actual = await _repository.getReservationStatus(before.maGiuCho!);
+      if (!current()) return false;
+      _acceptCartSnapshot(actual, before, emit);
+      return actual['trangThai'] == 'DANG_GIU' &&
+          state.isValidToRent &&
+          state.isCriteriaMatchingReservation &&
+          (state.initialTimeRemaining ?? Duration.zero) >
+              reservationStopwatch.elapsed;
+    } catch (error) {
+      if (current()) {
+        emit(
+          state.copyWith(
+            isChecking: false,
+            reservationError:
+                error is BranchWorkingHoursFailure
+                    ? error.message
+                    : error is IdentityRequestFailure
+                    ? error.message
+                    : 'Không thể kiểm tra lượt giữ chỗ và giờ hoạt động của cửa hàng. Vui lòng thử lại.',
+          ),
+        );
+      }
+      return false;
+    }
+  }
 
   Future<List<BranchAvailability>> eligibleBranches() async {
     final before = state;
@@ -107,6 +184,14 @@ class RentalBloc extends Bloc<RentalEvent, RentalState> {
            identityRepository ?? IdentityVerificationRepository(),
        _cartRepository = cartRepository ?? DioCartRepository(),
        super(const RentalState()) {
+    on<_ValidateHeldReturnTime>((event, emit) async {
+      var valid = false;
+      try {
+        valid = await _validateHeldReturnTime(emit);
+      } finally {
+        event.result.complete(valid);
+      }
+    });
     _session = TokenStorage.changes.listen((_) {
       _cartRepository.invalidateSession();
       ++_sessionGeneration;
@@ -117,6 +202,7 @@ class RentalBloc extends Bloc<RentalEvent, RentalState> {
       if (event.items.isEmpty ||
           state.isCreatingReservation ||
           state.isCreatingContract ||
+          state.contractPriceReview != null ||
           state.isChecking) {
         return;
       }
@@ -147,7 +233,7 @@ class RentalBloc extends Bloc<RentalEvent, RentalState> {
         emit(_cartSnapshot(event.hold, items, device));
       } catch (e) {
         if (isClosed || generation != _sessionGeneration) return;
-        emit(RentalState(reservationError: e.toString()));
+        emit(RentalState(reservationError: customerErrorMessage(e)));
       }
     });
     on<InitializeRental>(_onInitializeRental);
@@ -155,6 +241,7 @@ class RentalBloc extends Bloc<RentalEvent, RentalState> {
     on<ReconcileCartHold>((event, emit) async {
       if (state.isChecking ||
           state.isCreatingContract ||
+          state.contractPriceReview != null ||
           state.cartItems.isEmpty) {
         return;
       }
@@ -168,6 +255,24 @@ class RentalBloc extends Bloc<RentalEvent, RentalState> {
     on<UpdateQuantity>(_onUpdateQuantity);
     on<FetchAvailabilityAndQuote>(_onFetchAvailabilityAndQuote);
     on<CreateContract>(_onCreateContract);
+    on<AcknowledgeContractPrice>((event, emit) {
+      final review = state.contractPriceReview;
+      if (review?.verified != true || state.isCreatingContract) return;
+      emit(
+        state.copyWith(
+          contractId: review!.contractId,
+          clearContractPriceReview: true,
+          createContractError: null,
+        ),
+      );
+    });
+    on<RetryContractPriceCheck>((event, emit) async {
+      final review = state.contractPriceReview;
+      if (review == null || state.isCreatingContract) return;
+      final before = state;
+      emit(state.copyWith(isCreatingContract: true));
+      await _acceptCreatedContract(review.contractId, const {}, before, emit);
+    });
     on<CreateReservation>(_onCreateReservation);
     on<CancelReservation>(_onCancelReservation);
     on<CheckReservationStatus>(_onCheckReservationStatus);
@@ -194,6 +299,19 @@ class RentalBloc extends Bloc<RentalEvent, RentalState> {
     }
     final quotes = (hold['baoGia'] as List).cast<Map<String, dynamic>>();
     final quantity = items.fold<int>(0, (sum, item) => sum + item.quantity);
+    final quote = <String, dynamic>{
+      'baoGia': [
+        for (final line in quotes) Map<String, dynamic>.unmodifiable(line),
+      ],
+      'soNgayTinhPhi': items.first.rentalDays,
+      if (hold.containsKey('khuyenMai')) 'khuyenMai': hold['khuyenMai'],
+    };
+    final pricing = RentalPricing.fromJson(quote, quantity: quantity);
+    if (quotes.length != items.length ||
+        pricing.lines.fold<int>(0, (sum, line) => sum + line.quantity) !=
+            quantity) {
+      throw const FormatException('Báo giá không khớp lựa chọn giữ chỗ.');
+    }
     return RentalState(
       selectedDevice: device,
       cartItems: items,
@@ -202,23 +320,8 @@ class RentalBloc extends Bloc<RentalEvent, RentalState> {
       returnDate: items.first.endDate,
       quantity: quantity,
       availableQuantity: quantity,
-      priceQuote: {
-        'soNgayTinhPhi': items.first.rentalDays,
-        'giaThueNgay': quotes.fold<num>(
-          0,
-          (sum, quote) =>
-              sum + (quote['donGiaSauGiam'] as num) * (quote['soLuong'] as num),
-        ),
-        'tongTienThue': quotes.fold<num>(
-          0,
-          (sum, quote) => sum + (quote['tongTienThue'] as num),
-        ),
-        'tongTienCoc': quotes.fold<num>(
-          0,
-          (sum, quote) => sum + (quote['tongTienCoc'] as num),
-        ),
-        'phanTramGiamGia': 0,
-      },
+      priceQuote: quote,
+      checkError: pricing.validationError,
       maGiuCho: hold['maGiuCho'] as String,
       initialTimeRemaining: RentalTimeFormatter.instant(
         hold['hetHanLuc'] as String,
@@ -273,6 +376,18 @@ class RentalBloc extends Bloc<RentalEvent, RentalState> {
       );
       return;
     }
+    if (actual['baoGia'] is! List || actual['cartItems'] is! List) {
+      emit(
+        before.copyWith(
+          isChecking: false,
+          isSyncingReservation: false,
+          checkError:
+              'Giữ chỗ chưa có đủ báo giá để kiểm tra. Vui lòng tải lại trước khi tiếp tục.',
+          isConfirmed: false,
+        ),
+      );
+      return;
+    }
     final items =
         (actual['cartItems'] as List)
             .map(
@@ -285,10 +400,8 @@ class RentalBloc extends Bloc<RentalEvent, RentalState> {
     final snapshot = _cartSnapshot(actual, items, before.selectedDevice!);
     final priceChanged =
         before.priceQuote != null &&
-        (before.priceQuote!['tongTienThue'] !=
-                snapshot.priceQuote!['tongTienThue'] ||
-            before.priceQuote!['tongTienCoc'] !=
-                snapshot.priceQuote!['tongTienCoc']);
+        (before.rentalAfterDiscount != snapshot.rentalAfterDiscount ||
+            before.deposit != snapshot.deposit);
     final remaining = _syncReservationClock(actual);
     emit(
       snapshot.copyWith(
@@ -296,6 +409,13 @@ class RentalBloc extends Bloc<RentalEvent, RentalState> {
         initialTimeRemaining: remaining,
         isChecking: _editingHold && _queuedHoldEdit != null,
         customerProfile: state.customerProfile,
+        isConfirmed:
+            !priceChanged &&
+            before.isConfirmed &&
+            snapshot.branchId == before.branchId &&
+            snapshot.pickupDate == before.pickupDate &&
+            snapshot.returnDate == before.returnDate &&
+            snapshot.quantity == before.quantity,
         cartEditError:
             notice ??
             (priceChanged
@@ -343,6 +463,7 @@ class RentalBloc extends Bloc<RentalEvent, RentalState> {
     UpdateCartHold event,
     Emitter<RentalState> emit,
   ) async {
+    if (state.contractPriceReview != null) return;
     if (_editingHold) {
       _queuedHoldEdit = event;
       return;
@@ -435,6 +556,10 @@ class RentalBloc extends Bloc<RentalEvent, RentalState> {
           state.maGiuCho != before.maGiuCho) {
         return;
       }
+      if (error is BranchWorkingHoursFailure) {
+        emit(before.copyWith(isChecking: false, cartEditError: error.message));
+        return;
+      }
       if (error is CartHoldEditFailure &&
           !error.uncertain &&
           ['INSUFFICIENT_DEVICES', 'BRANCH_NOT_FOUND'].contains(error.code)) {
@@ -447,7 +572,7 @@ class RentalBloc extends Bloc<RentalEvent, RentalState> {
           notice:
               error is CartHoldEditFailure && error.uncertain
                   ? 'Đã kiểm tra lại giữ chỗ. Hãy xác nhận thông tin thực tế đang hiển thị trước khi tiếp tục.'
-                  : error.toString(),
+                  : customerErrorMessage(error),
         );
       }
     }
@@ -471,7 +596,12 @@ class RentalBloc extends Bloc<RentalEvent, RentalState> {
       );
     } catch (e) {
       if (isClosed || session != _sessionGeneration) return;
-      emit(state.copyWith(isLoadingProfile: false, profileError: e.toString()));
+      emit(
+        state.copyWith(
+          isLoadingProfile: false,
+          profileError: customerErrorMessage(e),
+        ),
+      );
     }
   }
 
@@ -547,7 +677,11 @@ class RentalBloc extends Bloc<RentalEvent, RentalState> {
     UpdateRentalPeriod event,
     Emitter<RentalState> emit,
   ) {
-    if (state.isCreatingReservation || state.isCreatingContract) return;
+    if (state.isCreatingReservation ||
+        state.isCreatingContract ||
+        state.contractPriceReview != null) {
+      return;
+    }
     ++_availabilityGeneration;
     DateTime newPickup = event.pickupDate;
     DateTime newReturn =
@@ -587,7 +721,11 @@ class RentalBloc extends Bloc<RentalEvent, RentalState> {
     UpdateRentalBranch event,
     Emitter<RentalState> emit,
   ) {
-    if (state.isCreatingReservation || state.isCreatingContract) return;
+    if (state.isCreatingReservation ||
+        state.isCreatingContract ||
+        state.contractPriceReview != null) {
+      return;
+    }
     if (state.selectedDevice == null ||
         !state.selectedDevice!.branches.any(
           (branch) => branch.branchId == event.branchId,
@@ -616,7 +754,11 @@ class RentalBloc extends Bloc<RentalEvent, RentalState> {
   }
 
   void _onUpdateQuantity(UpdateQuantity event, Emitter<RentalState> emit) {
-    if (state.isCreatingReservation || state.isCreatingContract) return;
+    if (state.isCreatingReservation ||
+        state.isCreatingContract ||
+        state.contractPriceReview != null) {
+      return;
+    }
     if (state.maGiuCho != null) {
       emit(
         state.copyWith(
@@ -651,6 +793,7 @@ class RentalBloc extends Bloc<RentalEvent, RentalState> {
         before.isCreatingContract) {
       return;
     }
+    if (state.contractPriceReview != null) return;
     if (before.maGiuCho != null) {
       if (_editingHold) return;
       emit(before.copyWith(isChecking: true));
@@ -694,11 +837,21 @@ class RentalBloc extends Bloc<RentalEvent, RentalState> {
           isChecking: false,
           availableQuantity: available,
           priceQuote: quote,
+          checkError:
+              RentalPricing.fromJson(
+                quote,
+                quantity: before.quantity,
+              ).validationError,
         ),
       );
     } catch (error) {
       if (!current()) return;
-      emit(state.copyWith(isChecking: false, checkError: error.toString()));
+      emit(
+        state.copyWith(
+          isChecking: false,
+          checkError: customerErrorMessage(error),
+        ),
+      );
     }
   }
 
@@ -717,6 +870,14 @@ class RentalBloc extends Bloc<RentalEvent, RentalState> {
     final key = before.idempotencyKey ?? const Uuid().v4();
     emit(state.copyWith(isCreatingReservation: true, idempotencyKey: key));
     try {
+      final identity = await checkRentalIdentity();
+      if (isClosed || session != _sessionGeneration) return;
+      if (!identity.isEligible) {
+        emit(
+          state.copyWith(isCreatingReservation: false, identityCheck: identity),
+        );
+        return;
+      }
       final result = await _repository.createReservation(
         maCuaHang: before.branchId!,
         maDongMay: before.selectedDevice!.id,
@@ -742,9 +903,7 @@ class RentalBloc extends Bloc<RentalEvent, RentalState> {
           throw const FormatException('Chưa tải được hợp đồng.');
         }
         await prefs.remove('persistedMaGiuCho');
-        emit(
-          state.copyWith(isCreatingReservation: false, contractId: contractId),
-        );
+        await _acceptCreatedContract(contractId, const {}, before, emit);
         return;
       }
       final items =
@@ -770,7 +929,7 @@ class RentalBloc extends Bloc<RentalEvent, RentalState> {
       emit(
         state.copyWith(
           isCreatingReservation: false,
-          reservationError: error.toString(),
+          reservationError: customerErrorMessage(error),
         ),
       );
     }
@@ -780,7 +939,8 @@ class RentalBloc extends Bloc<RentalEvent, RentalState> {
     CancelReservation event,
     Emitter<RentalState> emit,
   ) async {
-    if (state.maGiuCho == null ||
+    if (state.contractPriceReview != null ||
+        state.maGiuCho == null ||
         _editingHold ||
         state.isChecking ||
         state.isCreatingContract ||
@@ -789,6 +949,9 @@ class RentalBloc extends Bloc<RentalEvent, RentalState> {
     }
     final before = state;
     final session = _sessionGeneration;
+    // In-flight reads of this hold must not restore it after cancellation.
+    ++_holdGeneration;
+    ++_availabilityGeneration;
     emit(state.copyWith(isChecking: true));
     try {
       await _repository.cancelReservation(before.maGiuCho!);
@@ -812,7 +975,7 @@ class RentalBloc extends Bloc<RentalEvent, RentalState> {
         emit(
           before.copyWith(
             isChecking: false,
-            reservationError: error.toString(),
+            reservationError: customerErrorMessage(error),
           ),
         );
         return;
@@ -825,20 +988,35 @@ class RentalBloc extends Bloc<RentalEvent, RentalState> {
     reservationStopwatch
       ..stop()
       ..reset();
+    final canRecheck =
+        state.selectedDevice != null &&
+        state.branchId != null &&
+        state.pickupDate != null &&
+        state.returnDate != null &&
+        // A mixed cart cannot be repriced as one model with its total quantity.
+        before.cartItems.every(
+          (item) => item.modelId == state.selectedDevice!.id,
+        );
     emit(
       state.copyWith(
-        isChecking: false,
+        isChecking: canRecheck,
         clearReservation: true,
-        checkError: 'Hãy kiểm tra lại khả dụng trước khi giữ chỗ mới.',
+        clearAvailability: true,
       ),
     );
+    if (canRecheck) add(const FetchAvailabilityAndQuote());
   }
 
   Future<void> _onCheckReservationStatus(
     CheckReservationStatus event,
     Emitter<RentalState> emit,
   ) async {
-    if (state.maGiuCho == null || _editingHold) return;
+    if (state.maGiuCho == null ||
+        _editingHold ||
+        state.isCreatingContract ||
+        state.contractPriceReview != null) {
+      return;
+    }
     final session = _sessionGeneration;
     final holdRevision = _holdGeneration;
     final holdId = state.maGiuCho!;
@@ -866,17 +1044,10 @@ class RentalBloc extends Bloc<RentalEvent, RentalState> {
           if (isClosed || session != _sessionGeneration) return;
           await prefs.remove('persistedMaGiuCho');
           if (isClosed || session != _sessionGeneration) return;
-          emit(state.copyWith(contractId: recoveredId));
+          await _acceptCreatedContract(recoveredId, const {}, state, emit);
         }
       } else if (status['trangThai'] == 'DANG_GIU') {
-        emit(
-          state.copyWith(
-            initialTimeRemaining: _syncReservationClock(status),
-            reservationServerTime: DateTime.parse(
-              status['thoiGianServer'] as String,
-            ),
-          ),
-        );
+        _acceptCartSnapshot(status, state, emit);
       }
     } catch (_) {
       // Ignore network errors, do not treat as expired.
@@ -887,7 +1058,12 @@ class RentalBloc extends Bloc<RentalEvent, RentalState> {
     FetchActiveReservation event,
     Emitter<RentalState> emit,
   ) async {
-    if (_editingHold) return;
+    if (_editingHold ||
+        state.isCreatingReservation ||
+        state.isCreatingContract ||
+        state.contractPriceReview != null) {
+      return;
+    }
     final session = _sessionGeneration;
     final revision = _holdGeneration;
     final activeId = state.maGiuCho;
@@ -917,24 +1093,13 @@ class RentalBloc extends Bloc<RentalEvent, RentalState> {
           );
           if (isClosed || session != _sessionGeneration) return;
           if (recoveredId != null) {
-            emit(
-              state.copyWith(
-                contractId: recoveredId,
-                isSyncingReservation: false,
-              ),
-            );
+            await _acceptCreatedContract(recoveredId, const {}, state, emit);
             return;
           }
         }
         if (status['trangThai'] == 'DANG_GIU') {
-          emit(
-            state.copyWith(
-              initialTimeRemaining: _syncReservationClock(status),
-              reservationServerTime: DateTime.parse(
-                status['thoiGianServer'] as String,
-              ),
-            ),
-          );
+          _acceptCartSnapshot(status, state, emit);
+          return;
         }
       } catch (_) {
         if (isClosed || session != _sessionGeneration) return;
@@ -988,12 +1153,7 @@ class RentalBloc extends Bloc<RentalEvent, RentalState> {
             if (recoveredId != null) {
               await prefs.remove('persistedMaGiuCho');
               if (isClosed || session != _sessionGeneration) return;
-              emit(
-                state.copyWith(
-                  contractId: recoveredId,
-                  isSyncingReservation: false,
-                ),
-              );
+              await _acceptCreatedContract(recoveredId, const {}, state, emit);
               return;
             }
           }
@@ -1026,9 +1186,33 @@ class RentalBloc extends Bloc<RentalEvent, RentalState> {
     }
     final session = _sessionGeneration;
     final holdId = state.maGiuCho!;
+    final before = state;
+    ++_holdGeneration;
     emit(state.copyWith(isCreatingContract: true, createContractError: null));
 
     try {
+      final identity = await checkRentalIdentity();
+      if (isClosed || session != _sessionGeneration) return;
+      if (!identity.isEligible) {
+        emit(
+          state.copyWith(isCreatingContract: false, identityCheck: identity),
+        );
+        return;
+      }
+      if (!state.isConfirmed ||
+          !state.isValidToRent ||
+          !state.isCriteriaMatchingReservation ||
+          (state.initialTimeRemaining != null &&
+              state.initialTimeRemaining! <= reservationStopwatch.elapsed)) {
+        emit(
+          state.copyWith(
+            isCreatingContract: false,
+            createContractError:
+                'Vui lòng kiểm tra lại lựa chọn và thời hạn giữ chỗ trước khi lập hợp đồng.',
+          ),
+        );
+        return;
+      }
       final result = await _repository.createContract(holdId);
       if (isClosed || session != _sessionGeneration) return;
       final contractId = result['maHopDong'] as String;
@@ -1037,20 +1221,17 @@ class RentalBloc extends Bloc<RentalEvent, RentalState> {
       if (isClosed || session != _sessionGeneration) return;
       await prefs.remove('persistedMaGiuCho');
       if (isClosed || session != _sessionGeneration) return;
-      emit(state.copyWith(isCreatingContract: false, contractId: contractId));
+      await _acceptCreatedContract(contractId, result, before, emit);
     } on ContractAlreadyCreatedException catch (e) {
       if (isClosed || session != _sessionGeneration) return;
       final prefs = await SharedPreferences.getInstance();
       if (isClosed || session != _sessionGeneration) return;
       await prefs.remove('persistedMaGiuCho');
       if (isClosed || session != _sessionGeneration) return;
-      emit(state.copyWith(isCreatingContract: false, contractId: e.maHopDong));
+      await _acceptCreatedContract(e.maHopDong, const {}, before, emit);
     } catch (e) {
       if (isClosed || session != _sessionGeneration) return;
-      String errorMessage = e.toString();
-      if (errorMessage.startsWith('Exception: ')) {
-        errorMessage = errorMessage.substring('Exception: '.length);
-      }
+      String errorMessage = customerErrorMessage(e);
 
       // If there's a timeout or network error, verify with backend
       try {
@@ -1065,12 +1246,7 @@ class RentalBloc extends Bloc<RentalEvent, RentalState> {
             if (isClosed || session != _sessionGeneration) return;
             await prefs.remove('persistedMaGiuCho');
             if (isClosed || session != _sessionGeneration) return;
-            emit(
-              state.copyWith(
-                isCreatingContract: false,
-                contractId: recoveredId,
-              ),
-            );
+            await _acceptCreatedContract(recoveredId, const {}, before, emit);
             return;
           }
           errorMessage =
@@ -1089,5 +1265,69 @@ class RentalBloc extends Bloc<RentalEvent, RentalState> {
         ),
       );
     }
+  }
+
+  Future<void> _acceptCreatedContract(
+    String id,
+    Map<String, dynamic> response,
+    RentalState before,
+    Emitter<RentalState> emit,
+  ) async {
+    final session = _sessionGeneration;
+    num? rental, deposit;
+    var actual = response;
+    bool validAmount(Object? value) =>
+        value is num && value.isFinite && value >= 0;
+    try {
+      if (!validAmount(actual['tongTien']) ||
+          !validAmount(actual['tongTienCoc'])) {
+        actual = await _repository.getContractPrice(id);
+      }
+      if (actual['maHopDong'] == id &&
+          validAmount(actual['tongTien']) &&
+          validAmount(actual['tongTienCoc'])) {
+        rental = actual['tongTien'] as num;
+        deposit = actual['tongTienCoc'] as num;
+      }
+    } catch (_) {
+      // Creation may already be committed. Only retry the price GET, never POST.
+    }
+    if (isClosed || emit.isDone || session != _sessionGeneration) return;
+    final previous = before.contractPriceReview;
+    final quotedRental =
+        previous?.quotedRental ??
+        (before.priceQuote == null ? null : before.rentalAfterDiscount);
+    final quotedDeposit =
+        previous?.quotedDeposit ??
+        (before.priceQuote == null ? null : before.deposit);
+    final changed =
+        rental != null &&
+        deposit != null &&
+        ((quotedRental != null &&
+                RentalMoney.cents(quotedRental) != RentalMoney.cents(rental)) ||
+            (quotedDeposit != null &&
+                RentalMoney.cents(quotedDeposit) !=
+                    RentalMoney.cents(deposit)));
+    final reviewRequired = rental == null || deposit == null || changed;
+    emit(
+      state.copyWith(
+        isCreatingContract: false,
+        isCreatingReservation: false,
+        isSyncingReservation: false,
+        contractId: reviewRequired ? null : id,
+        contractPriceReview:
+            reviewRequired
+                ? ContractPriceReview(
+                  contractId: id,
+                  quotedRental: quotedRental,
+                  quotedDeposit: quotedDeposit,
+                  rental: rental,
+                  deposit: deposit,
+                )
+                : null,
+        clearContractPriceReview: !reviewRequired,
+        createContractError: null,
+      ),
+    );
   }
 }
