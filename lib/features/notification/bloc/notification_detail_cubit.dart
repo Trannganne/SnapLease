@@ -1,3 +1,4 @@
+import 'package:rentcam/core/network/customer_error_message.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'dart:async';
 import '../../../core/storage/token_storage.dart';
@@ -192,7 +193,7 @@ class NotificationDetailCubit extends Cubit<NotificationDetailState> {
         state.copyWith(
           contractLoading: false,
           contractError:
-              'Không thể tải thông tin hợp đồng liên quan: ${e.toString().replaceFirst(RegExp(r'^(Exception|FormatException): '), '')}',
+              'Không thể tải thông tin hợp đồng liên quan: ${customerErrorMessage(e)}',
         ),
       );
     }

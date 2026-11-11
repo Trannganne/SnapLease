@@ -1,14 +1,16 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:rentcam/app/app.dart';
+import 'package:rentcam/app/router/app_router.dart';
 import 'package:rentcam/core/network/api_client.dart';
 import 'package:rentcam/core/storage/token_storage.dart';
 import 'package:rentcam/core/widgets/primary_button.dart';
@@ -56,7 +58,10 @@ class _Permission extends Fake implements NotificationSettings {
 
 class _Messaging extends Fake implements FirebaseMessaging {
   final registered = StreamController<String>.broadcast(sync: true);
+  final messages = StreamController<RemoteMessage>.broadcast(sync: true);
+  final opened = StreamController<RemoteMessage>.broadcast(sync: true);
   final unregisterGate = Completer<void>();
+  RemoteMessage? initialMessage;
   int registrations = 0;
   int unregistrations = 0;
   bool enabled = true;
@@ -65,7 +70,7 @@ class _Messaging extends Fake implements FirebaseMessaging {
   Stream<String> get onRegistered => registered.stream;
 
   @override
-  Future<RemoteMessage?> getInitialMessage() async => null;
+  Future<RemoteMessage?> getInitialMessage() async => initialMessage;
 
   @override
   Future<void> register({
@@ -104,22 +109,38 @@ class _Push extends PushService {
 
   @override
   FirebaseMessaging get messaging => fake;
+
+  @override
+  Stream<RemoteMessage> get foregroundMessages => fake.messages.stream;
+
+  @override
+  Stream<RemoteMessage> get openedMessages => fake.opened.stream;
 }
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late HttpClientAdapter originalAdapter;
+  const notifications = MethodChannel('vn.rentcam.rentcam/notifications');
+  late List<MethodCall> nativeCalls;
 
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     TokenStorage.beforeSessionChange = null;
     TokenStorage.sessionCleanups.clear();
     originalAdapter = ApiClient.instance.httpClientAdapter;
+    nativeCalls = [];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(notifications, (call) async {
+          nativeCalls.add(call);
+          return call.method == 'show' ? true : null;
+        });
   });
 
   tearDown(() {
     TokenStorage.beforeSessionChange = null;
     ApiClient.instance.httpClientAdapter = originalAdapter;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(notifications, null);
   });
 
   test('expired push binding cannot deadlock session cleanup or login', () async {
@@ -182,9 +203,341 @@ void main() {
         messaging.unregisterGate.complete();
       }
       if (bloc != null) await bloc.close();
+      await push.dispose();
       await messaging.registered.close();
+      await messaging.messages.close();
+      await messaging.opened.close();
     }
   });
+
+  Future<void> flushPush() async {
+    for (var i = 0; i < 20; i++) {
+      await Future<void>.delayed(Duration.zero);
+    }
+  }
+
+  Future<_Push> startPush(
+    _Messaging messaging,
+    FutureOr<ResponseBody> Function(RequestOptions) reply,
+  ) async {
+    messaging.unregisterGate.complete();
+    ApiClient.instance.httpClientAdapter = _Http(reply);
+    final push = _Push(messaging);
+    addTearDown(() async {
+      await push.dispose();
+      await messaging.registered.close();
+      await messaging.messages.close();
+      await messaging.opened.close();
+    });
+    await push.start();
+    await flushPush();
+    return push;
+  }
+
+  const incoming = RemoteMessage(
+    messageId: 'unit-message',
+    data: {
+      'notificationId': 'UNIT_NOTICE',
+      'eventCode': 'RETURN_DUE_24H',
+      'targetType': 'HOP_DONG',
+      'targetId': 'UNIT_CONTRACT',
+    },
+    notification: RemoteNotification(
+      title: 'SNAPLEASE',
+      body: 'Bạn có thông báo mới.',
+    ),
+  );
+
+  test(
+    'login registers FID once and logout removes the captured binding',
+    () async {
+      final requests = <RequestOptions>[];
+      final messaging = _Messaging();
+      final push = await startPush(messaging, (request) {
+        requests.add(request);
+        return request.method == 'DELETE'
+            ? _json({}, 204)
+            : _json({'id': 'UNIT_DEVICE'});
+      });
+      expect(requests, isEmpty);
+      await TokenStorage.saveToken('unit-session', accountId: 'UNIT_ACCOUNT');
+      await flushPush();
+      messaging.registered.add('unit-fid');
+      await flushPush();
+      expect(requests.where((r) => r.method == 'POST'), hasLength(1));
+      expect(requests.single.data, {'fid': 'unit-fid', 'platform': 'ANDROID'});
+      expect(requests.single.extra[ApiClient.boundSession], isTrue);
+      expect(
+        (await SharedPreferences.getInstance()).getString(
+          'push_device_registration_id',
+        ),
+        'UNIT_DEVICE',
+      );
+      await TokenStorage.deleteToken();
+      await flushPush();
+      final cleanup = requests.last;
+      expect(cleanup.method, 'DELETE');
+      expect(cleanup.path, '/api/thong-bao/fcm-token/UNIT_DEVICE');
+      expect(cleanup.headers['Authorization'], 'Bearer unit-session');
+      expect(cleanup.extra[ApiClient.sessionCleanup], isTrue);
+      expect(nativeCalls.where((c) => c.method == 'cancelAll'), isNotEmpty);
+      expect(push.pendingNotificationId, isNull);
+    },
+  );
+
+  test(
+    'restored device binding is revoked even when permission is now denied',
+    () async {
+      SharedPreferences.setMockInitialValues({
+        'access_token': 'unit-restored-session',
+        'push_device_registration_id': 'UNIT_RESTORED_DEVICE',
+      });
+      final requests = <RequestOptions>[];
+      final messaging = _Messaging()..enabled = false;
+      await startPush(messaging, (request) {
+        requests.add(request);
+        return _json({}, 204);
+      });
+      expect(messaging.registrations, 0);
+      expect(messaging.unregistrations, 1);
+      expect(requests.single.method, 'DELETE');
+      expect(
+        requests.single.path,
+        '/api/thong-bao/fcm-token/UNIT_RESTORED_DEVICE',
+      );
+      expect(
+        requests.single.headers['Authorization'],
+        'Bearer unit-restored-session',
+      );
+      expect(
+        (await SharedPreferences.getInstance()).getString(
+          'push_device_registration_id',
+        ),
+        isNull,
+      );
+    },
+  );
+
+  test(
+    'foreground push preserves payload and displays one card per notification',
+    () async {
+      SharedPreferences.setMockInitialValues({'access_token': 'unit-session'});
+      final messaging = _Messaging();
+      final push = await startPush(
+        messaging,
+        (_) => _json({'id': 'UNIT_DEVICE'}),
+      );
+      var updates = 0;
+      final subscription = push.updates.stream.listen((_) => updates++);
+      addTearDown(subscription.cancel);
+      final opened = <String>[];
+      final openSubscription = push.opens.stream.listen(opened.add);
+      addTearDown(openSubscription.cancel);
+      messaging.messages.add(incoming);
+      // Backend retries can have a different transport message ID.
+      messaging.messages.add(
+        const RemoteMessage(
+          messageId: 'unit-redelivery',
+          data: {'notificationId': 'UNIT_NOTICE'},
+          notification: RemoteNotification(
+            title: 'SNAPLEASE',
+            body: 'Bạn có thông báo mới.',
+          ),
+        ),
+      );
+      await flushPush();
+      final shown = nativeCalls.where((c) => c.method == 'show').toList();
+      expect(shown, hasLength(1));
+      expect(shown.single.arguments, {
+        'notificationId': 'UNIT_NOTICE',
+        'messageId': 'unit-message',
+        'title': 'SNAPLEASE',
+        'body': 'Bạn có thông báo mới.',
+      });
+      expect(updates, 2);
+      expect(push.pendingNotificationId, isNull);
+      messaging.opened.add(incoming);
+      messaging.opened.add(incoming);
+      await flushPush();
+      expect(opened, ['UNIT_NOTICE']);
+    },
+  );
+
+  test(
+    'signed-out messages and data-only refreshes never create a local card',
+    () async {
+      final messaging = _Messaging();
+      await startPush(messaging, (_) => _json({'id': 'UNIT_DEVICE'}));
+      messaging.messages.add(incoming);
+      await flushPush();
+      await TokenStorage.saveToken('unit-session');
+      await flushPush();
+      messaging.messages.add(
+        const RemoteMessage(
+          messageId: 'unit-silent',
+          data: {'notificationId': 'UNIT_SILENT'},
+        ),
+      );
+      await flushPush();
+      expect(nativeCalls.where((c) => c.method == 'show'), isEmpty);
+    },
+  );
+
+  test(
+    'initial tap survives login and duplicate open callbacks are ignored',
+    () async {
+      final messaging = _Messaging()..initialMessage = incoming;
+      final push = await startPush(
+        messaging,
+        (_) => _json({'id': 'UNIT_DEVICE'}),
+      );
+      expect(push.pendingNotificationId, 'UNIT_NOTICE');
+      final opened = <String>[];
+      final subscription = push.opens.stream.listen(opened.add);
+      addTearDown(subscription.cancel);
+      await TokenStorage.saveToken('unit-session');
+      await flushPush();
+      expect(opened, ['UNIT_NOTICE']);
+      messaging.opened.add(incoming);
+      messaging.opened.add(incoming);
+      await flushPush();
+      expect(opened, ['UNIT_NOTICE']);
+      expect(nativeCalls.where((c) => c.method == 'show'), isEmpty);
+    },
+  );
+
+  test(
+    'old DELETE finishes before same-device binding for the new account',
+    () async {
+      SharedPreferences.setMockInitialValues({
+        'access_token': 'unit-old-session',
+      });
+      final requests = <RequestOptions>[];
+      final deleteGate = Completer<ResponseBody>();
+      addTearDown(() {
+        if (!deleteGate.isCompleted) deleteGate.complete(_json({}, 204));
+      });
+      final messaging = _Messaging();
+      await startPush(messaging, (request) {
+        requests.add(request);
+        return request.method == 'DELETE'
+            ? deleteGate.future
+            : _json({'id': 'UNIT_DEVICE'});
+      });
+      await TokenStorage.saveToken('unit-new-session');
+      await flushPush();
+      expect(requests.map((r) => r.method), ['POST', 'DELETE']);
+      expect(await TokenStorage.getToken(), 'unit-new-session');
+      deleteGate.complete(_json({}, 204));
+      await flushPush();
+      expect(requests.map((r) => r.method), ['POST', 'DELETE', 'POST']);
+      expect(requests.last.headers['Authorization'], 'Bearer unit-new-session');
+    },
+  );
+
+  test(
+    'late registration is revoked with its old credential before a new binding',
+    () async {
+      SharedPreferences.setMockInitialValues({
+        'access_token': 'unit-old-session',
+      });
+      final requests = <RequestOptions>[];
+      final oldBinding = Completer<ResponseBody>();
+      addTearDown(() {
+        if (!oldBinding.isCompleted) {
+          oldBinding.complete(_json({'id': 'UNIT_DEVICE'}));
+        }
+      });
+      final messaging = _Messaging();
+      await startPush(messaging, (request) {
+        requests.add(request);
+        if (request.method == 'DELETE') return _json({}, 204);
+        if (request.headers['Authorization'] == 'Bearer unit-old-session') {
+          return oldBinding.future;
+        }
+        return _json({'id': 'UNIT_DEVICE'});
+      });
+      await TokenStorage.saveToken('unit-new-session');
+      await flushPush();
+      expect(requests, hasLength(1));
+      oldBinding.complete(_json({'id': 'UNIT_DEVICE'}));
+      await flushPush();
+      expect(requests.map((r) => r.method), ['POST', 'DELETE', 'POST']);
+      expect(requests[1].headers['Authorization'], 'Bearer unit-old-session');
+      expect(requests.last.headers['Authorization'], 'Bearer unit-new-session');
+      expect(await TokenStorage.getToken(), 'unit-new-session');
+    },
+  );
+
+  testWidgets(
+    'cold-start tap opens the authenticated notification after the router frame',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({'access_token': 'unit-session'});
+      ApiClient.instance.httpClientAdapter = _Http((request) {
+        if (request.path == '/api/auth/me') {
+          return _json({
+            'maTaiKhoan': 'UNIT_ACCOUNT',
+            'tenDangNhap': 'unit.customer',
+            'vaiTro': 'ADMIN',
+          });
+        }
+        if (request.path == '/api/dong-may') {
+          return _json({'duLieu': [], 'tongSo': 0});
+        }
+        if (const [
+          '/api/hop-dong/cua-toi',
+          '/api/danh-muc',
+          '/api/thuong-hieu',
+          '/api/cua-hang',
+        ].contains(request.path)) {
+          return _json([]);
+        }
+        if (request.path == '/api/thong-bao/UNIT_NOTICE') {
+          return _json({
+            'maThongBao': 'UNIT_NOTICE',
+            'loai': 'HOP_DONG',
+            'tieuDe': 'UNIT_PUSH_DETAIL',
+            'noiDung': 'UNIT_PUSH_BODY',
+            'thoiGianGui': '2026-11-06T01:00:00Z',
+            'daDoc': true,
+          });
+        }
+        return _json({});
+      });
+      final push = PushService.instance;
+      await tester.pumpWidget(const RentCamApp());
+      push.pendingNotificationId = 'UNIT_NOTICE';
+      push.opens.add('UNIT_NOTICE');
+      push.opens.add('UNIT_NOTICE');
+      for (var i = 0; i < 12; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(
+        AppRouter
+            .router
+            .routerDelegate
+            .currentConfiguration
+            .last
+            .matchedLocation,
+        '/notification/UNIT_NOTICE',
+      );
+      expect(find.text('UNIT_PUSH_DETAIL'), findsWidgets);
+      expect(push.pendingNotificationId, isNull);
+      expect(AppRouter.router.canPop(), isTrue);
+      AppRouter.router.pop();
+      await tester.pumpAndSettle();
+      expect(
+        AppRouter
+            .router
+            .routerDelegate
+            .currentConfiguration
+            .last
+            .matchedLocation,
+        AppRouter.home,
+      );
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 
   test(
     'late cleanup 401 uses its original session and preserves the new one',

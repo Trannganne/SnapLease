@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="snaplease_notification_channel_id" translatable="false">snaplease_notifications</string>
+    <string name="snaplease_notification_channel_name" translatable="false">SnapLease</string>
+    <color name="snaplease_notification_accent">#1D39C4</color>
+</resources>

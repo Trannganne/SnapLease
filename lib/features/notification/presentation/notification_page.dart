@@ -8,6 +8,7 @@ import '../../../core/constants/app_sizes.dart';
 import '../../../core/widgets/app_text.dart';
 import '../../../core/widgets/primary_button.dart';
 import '../../../core/widgets/user_avatar.dart';
+import '../../account/presentation/bloc/account_cubit.dart';
 import '../bloc/notification_bloc.dart';
 import '../bloc/notification_event.dart';
 import '../bloc/notification_state.dart';
@@ -189,7 +190,12 @@ class _NotificationViewState extends State<NotificationView>
               ),
             ],
           ),
-          const UserAvatar(displayName: 'U', radius: 16),
+          UserAvatar(
+            displayName: context.select<AccountCubit?, String>(
+              (account) => account?.state.avatarLetter ?? '?',
+            ),
+            radius: 16,
+          ),
         ],
       ),
     );

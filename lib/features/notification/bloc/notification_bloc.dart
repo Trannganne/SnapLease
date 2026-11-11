@@ -3,6 +3,7 @@ import 'dart:async';
 import '../../../core/storage/token_storage.dart';
 import '../data/push_service.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import '../../../core/network/customer_error_message.dart';
 import '../data/repositories/notification_repository.dart';
 import '../domain/models/notification_item_model.dart';
 import 'notification_event.dart';
@@ -133,14 +134,14 @@ class NotificationBloc extends Bloc<NotificationEvent, NotificationState> {
         emit(
           state.copyWith(
             isRefreshing: false,
-            userNotice: 'Không thể làm mới thông báo. Vui lòng thử lại.',
+            userNotice: customerErrorMessage(e),
           ),
         );
       } else {
         emit(
           state.copyWith(
             status: NotificationStatus.failure,
-            errorMessage: 'Không thể tải danh sách thông báo.',
+            errorMessage: customerErrorMessage(e),
           ),
         );
       }
@@ -210,7 +211,7 @@ class NotificationBloc extends Bloc<NotificationEvent, NotificationState> {
       emit(
         state.copyWith(
           status: NotificationStatus.failure,
-          errorMessage: 'Không thể tải danh sách thông báo.',
+          errorMessage: customerErrorMessage(e),
         ),
       );
     }
