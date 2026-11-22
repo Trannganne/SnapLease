@@ -1,0 +1,37 @@
+@model RentalCamera.Controllers.LoiVM
+@{
+    Layout = null;
+    var tieuDe = Model.Ma switch
+    {
+        403 => "Không có quyền truy cập",
+        404 => "Không tìm thấy trang",
+        400 => "Yêu cầu không hợp lệ",
+        _ => "Đã xảy ra lỗi"
+    };
+}
+<!doctype html>
+<html lang="vi">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>@tieuDe | SnapLease</title>
+    <style>
+        * { box-sizing: border-box }
+        body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; background: #eef4ff; color: #102b55; font-family: Roboto, Arial, sans-serif }
+        main { width: 100%; max-width: 460px; padding: 36px 28px; text-align: center; background: #fff; border: 1px solid #dce9ff; border-radius: 16px }
+        .ma { margin: 0; color: #0866e8; font-size: 44px; font-weight: 800 }
+        h1 { margin: 8px 0 12px; font-size: 22px }
+        p { margin: 0 0 24px; color: #4f6585; line-height: 1.5 }
+        a { display: inline-block; padding: 11px 22px; color: #fff; background: #0866e8; border-radius: 10px; font-weight: 600; text-decoration: none }
+        a:focus-visible { outline: 3px solid #102b55; outline-offset: 2px }
+    </style>
+</head>
+<body>
+    <main>
+        <div class="ma">@Model.Ma</div>
+        <h1>@tieuDe</h1>
+        <p>@Model.NoiDung</p>
+        <a href="@Url.Action("Index", "Home")">Về trang tổng quan</a>
+    </main>
+</body>
+</html>

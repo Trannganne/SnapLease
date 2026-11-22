@@ -1,0 +1,272 @@
+/* SNAPLEASE - THEM THIET BI */
+
+.device-create {
+    --dc-blue: var(--sl-blue, #0769f9);
+    --dc-navy: var(--sl-navy, #092850);
+    --dc-border: var(--sl-border, #d9e7fa);
+
+    font-family: Roboto, Arial, sans-serif;
+    color: #102d5b;
+}
+
+/* BO CUC */
+
+.device-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.6fr) minmax(310px, 1fr);
+    gap: 16px;
+    align-items: stretch;
+}
+
+/* THE NOI DUNG */
+
+.device-card {
+    background: #fff;
+    border: 1px solid #e0eafa;
+    border-radius: 15px;
+    overflow: hidden;
+    box-shadow: 0 5px 18px rgba(9, 40, 80, 0.08);
+    min-width: 0;
+    padding: 0 20px 22px;
+}
+
+/* TIEU DE THE */
+
+.device-section-title {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+
+    margin: 0 -20px 20px;
+    padding: 16px 20px;
+
+    background: linear-gradient(
+        110deg,
+        #f8fbff,
+        #eaf3ff
+    );
+}
+
+.device-section-title i {
+    color: var(--dc-blue);
+    font-size: 19px;
+}
+
+.device-section-title h2 {
+    margin: 0;
+    font-size: 17px;
+    font-weight: 700;
+    color: var(--dc-navy);
+}
+
+/* FORM */
+
+.device-fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px;
+}
+
+.device-field label {
+    display: block;
+    margin-bottom: 8px;
+
+    font-size: 13px;
+    font-weight: 700;
+    color: #102d5b;
+}
+
+.device-field label span {
+    color: #e53935;
+}
+
+.device-field .form-control,
+.device-field .form-select {
+    min-height: 45px;
+    border: 1px solid #d4e4fa;
+    border-radius: 9px;
+
+    font-size: 14px;
+    color: #102d5b;
+    background-color: #fff;
+}
+
+.device-field .form-control:focus,
+.device-field .form-select:focus {
+    border-color: var(--dc-blue);
+    box-shadow: 0 0 0 3px rgba(7, 105, 249, 0.12);
+}
+
+.device-field-wide {
+    grid-column: 1 / -1;
+}
+
+/* UPLOAD ANH */
+
+.device-upload {
+    min-height: 185px;
+
+    border: 2px dashed #6ca8ff;
+    border-radius: 13px;
+
+    background: linear-gradient(
+        145deg,
+        #f4f9ff,
+        #eaf3ff
+    );
+
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+
+    gap: 9px;
+    padding: 20px;
+    text-align: center;
+
+    cursor: pointer;
+    transition: 0.2s ease;
+}
+
+.device-upload:hover {
+    background: #e3efff;
+    border-color: var(--dc-blue);
+}
+
+.device-upload > i {
+    font-size: 43px;
+    color: var(--dc-blue);
+}
+
+.device-upload strong {
+    color: var(--dc-navy);
+    font-size: 14px;
+}
+
+.device-upload span {
+    font-size: 12px;
+    color: #6980a3;
+}
+
+/* XEM TRUOC */
+
+.device-preview-heading {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+
+    margin: 20px 0 12px;
+    font-size: 14px;
+}
+
+.device-preview {
+    height: 210px;
+
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+
+    gap: 10px;
+
+    background: #f0f6ff;
+    border-radius: 12px;
+    border: 1px solid var(--dc-border);
+
+    color: #8ba2be;
+    overflow: hidden;
+}
+
+.device-preview > i {
+    font-size: 40px;
+}
+
+.device-preview img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+}
+
+.device-remove {
+    background: transparent;
+    border: none;
+    color: #dc3545;
+    font-size: 13px;
+}
+
+/* THONG BAO */
+
+.device-image-note {
+    margin-top: 16px;
+    padding: 12px;
+
+    background: #eaf3ff;
+    border-radius: 10px;
+
+    font-size: 12px;
+    line-height: 1.6;
+    color: #315a91;
+}
+
+.device-image-note i {
+    color: var(--dc-blue);
+    margin-right: 5px;
+}
+
+/* NUT */
+
+.device-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 12px;
+
+    margin-top: 20px;
+}
+
+.device-actions .btn {
+    padding: 11px 23px;
+    border-radius: 10px;
+
+    font-size: 14px;
+    font-weight: 700;
+}
+
+.device-cancel {
+    background: #fff;
+    border: 1px solid var(--dc-blue);
+    color: var(--dc-blue);
+}
+
+.device-cancel:hover {
+    background: #eaf3ff;
+    color: var(--dc-navy);
+}
+
+.device-save {
+    background: var(--dc-blue);
+    border: 1px solid var(--dc-blue);
+    color: #fff;
+}
+
+.device-save:hover {
+    background: #0757ce;
+    color: #fff;
+}
+
+/* RESPONSIVE */
+
+@media (max-width: 1000px) {
+    .device-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (max-width: 600px) {
+    .device-fields {
+        grid-template-columns: 1fr;
+    }
+
+    .device-actions .btn {
+        flex: 1;
+    }
+}

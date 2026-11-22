@@ -1,0 +1,40 @@
+@{
+    var p = ViewBag.PhanTrang as RentalCamera.ViewModels.PhanTrangVM;
+
+    string Link(int trang)
+    {
+        var values = Context.Request.Query
+            .Where(x => !string.Equals(x.Key, "trang", StringComparison.OrdinalIgnoreCase))
+            .SelectMany(x => x.Value.Select(v => new KeyValuePair<string, string?>(x.Key, v)))
+            .Append(new KeyValuePair<string, string?>("trang", trang.ToString()));
+        return Context.Request.Path + QueryString.Create(values);
+    }
+}
+@if (p != null && p.Tong > 0)
+{
+    var dau = p.BoQua + 1;
+    var cuoi = Math.Min(p.BoQua + p.KichThuoc, p.Tong);
+    var tu = Math.Max(1, p.Trang - 2);
+    var den = Math.Min(p.SoTrang, p.Trang + 2);
+
+    <nav class="sl-pager" aria-label="Phân trang">
+        <span class="sl-pager-info">Hiển thị @dau–@cuoi / @p.Tong</span>
+        @if (p.SoTrang > 1)
+        {
+            <ul class="pagination pagination-sm mb-0">
+                <li class="page-item @(p.Trang == 1 ? "disabled" : "")">
+                    <a class="page-link" href="@(p.Trang == 1 ? null : Link(p.Trang - 1))" aria-label="Trang trước" aria-disabled="@(p.Trang == 1 ? "true" : null)"><i class="bi bi-chevron-left" aria-hidden="true"></i></a>
+                </li>
+                @for (var i = tu; i <= den; i++)
+                {
+                    <li class="page-item @(i == p.Trang ? "active" : "")">
+                        <a class="page-link" href="@Link(i)" aria-current="@(i == p.Trang ? "page" : null)">@i</a>
+                    </li>
+                }
+                <li class="page-item @(p.Trang == p.SoTrang ? "disabled" : "")">
+                    <a class="page-link" href="@(p.Trang == p.SoTrang ? null : Link(p.Trang + 1))" aria-label="Trang sau" aria-disabled="@(p.Trang == p.SoTrang ? "true" : null)"><i class="bi bi-chevron-right" aria-hidden="true"></i></a>
+                </li>
+            </ul>
+        }
+    </nav>
+}

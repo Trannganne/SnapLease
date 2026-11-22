@@ -2,7 +2,7 @@
 @using RentalCamera.Models
 
 @{
-    ViewData["Title"] = "Đơn thuê & hợp đồng";
+    ViewData["Title"] = "Quản lý hợp đồng";
 
     var branches = ViewBag.ChiNhanh as List<CuaHang>
                    ?? new List<CuaHang>();
@@ -11,6 +11,9 @@
         x => x.MaCuaHang,
         x => x.TenCuaHang
     );
+
+    var tenNhanVien = ViewBag.TenNhanVien as Dictionary<string, string>
+                      ?? new Dictionary<string, string>();
 
     string BranchName(string code)
     {
@@ -22,7 +25,10 @@
     string Status(string code) => code switch
     {
         "DANG_THUE" => "Đang thuê",
-        "DA_HOAN_THANH" => "Hoàn thành",
+        "CHO_KY" => "Chờ ký",
+        "DA_KY" => "Đã ký",
+        "CHO_HOAN_TRA" => "Chờ hoàn trả",
+        "HOAN_THANH" => "Hoàn thành",
         "CHO_BAN_GIAO" => "Chờ bàn giao",
         "DANG_CHON" => "Đang chọn",
         "DA_CHUYEN_HOP_DONG" => "Đã chuyển hợp đồng",
@@ -32,13 +38,16 @@
         "CHO_PHAN_BO" => "Chờ phân bổ",
         "CHO_PHAN_BO_THIET_BI" => "Chờ phân bổ thiết bị",
         "DA_HUY" => "Đã hủy",
-        _ => code?.Replace("_", " ") ?? "Không xác định"
+        _ => (string.IsNullOrWhiteSpace(code) ? "Không xác định" : NhanHienThi.Ma(code))
     };
 
     string StatusClass(string code) => code switch
     {
         "DANG_THUE" => "sl-status-blue",
-        "DA_HOAN_THANH" => "sl-status-green",
+        "CHO_KY" => "sl-status-orange",
+        "DA_KY" => "sl-status-blue",
+        "CHO_HOAN_TRA" => "sl-status-orange",
+        "HOAN_THANH" => "sl-status-green",
         "CHO_BAN_GIAO" => "sl-status-orange",
         "CHO_XAC_NHAN" => "sl-status-purple",
         "DA_HUY" => "sl-status-red",
@@ -54,31 +63,6 @@
 }
 
 <div class="sl-orders-page">
-
-    <!-- =========================================
-         THANH TIÊU ĐỀ
-    ========================================== -->
-
-    <div class="sl-orders-page-heading">
-
-        <div>
-            <h2>
-                <i class="bi bi-file-earmark-text"></i>
-                Quản lý đơn thuê & hợp đồng
-            </h2>
-
-            <p>
-                Theo dõi hợp đồng, phân bổ thiết bị,
-                bàn giao và nhận trả theo chi nhánh.
-            </p>
-        </div>
-
-        <div class="sl-orders-heading-icon">
-            <i class="bi bi-files"></i>
-        </div>
-
-    </div>
-
 
     <!-- =========================================
          THANH BỘ LỌC THỐNG NHẤT
@@ -101,6 +85,7 @@
 
                 <input type="text"
                        name="maHopDong"
+                       aria-label="Mã hợp đồng"
                        value="@ViewBag.MaHopDong"
                        class="form-control"
                        placeholder="Nhập mã hợp đồng..." />
@@ -118,6 +103,7 @@
                 </label>
 
                 <select name="giuCho"
+                        aria-label="Trạng thái giữ chỗ"
                         class="form-select">
 
                     <option value="">
@@ -245,11 +231,15 @@
                         </label>
 
                         <select name="chiNhanh"
+                                aria-label="Chi nhánh"
                                 class="form-select">
 
-                            <option value="">
-                                Tất cả chi nhánh
-                            </option>
+                            @if (ViewBag.IsAdmin == true)
+                            {
+                                <option value="">
+                                    Tất cả chi nhánh
+                                </option>
+                            }
 
                             @foreach (var branch in branches)
                             {
@@ -275,6 +265,7 @@
                         </label>
 
                         <select name="trangThai"
+                                aria-label="Trạng thái hợp đồng"
                                 class="form-select">
 
                             <option value="">
@@ -283,8 +274,11 @@
 
                             @foreach (var state in new[]
                             {
+                                "CHO_KY",
+                                "DA_KY",
                                 "DANG_THUE",
-                                "DA_HOAN_THANH",
+                                "CHO_HOAN_TRA",
+                                "HOAN_THANH",
                                 "CHO_BAN_GIAO",
                                 "DANG_CHON",
                                 "DA_CHUYEN_HOP_DONG",
@@ -314,6 +308,7 @@
 
                         <input type="date"
                                name="tuNgay"
+                               aria-label="Từ ngày"
                                value="@ViewBag.TuNgay"
                                class="form-control" />
 
@@ -330,6 +325,7 @@
 
                         <input type="date"
                                name="denNgay"
+                               aria-label="Đến ngày"
                                value="@ViewBag.DenNgay"
                                class="form-control" />
 
@@ -374,6 +370,60 @@
 
     </form>
 
+
+    <!-- Tiền cọc đang chờ xử lý trong phạm vi chi nhánh -->
+    @{
+        var cocCho = ViewBag.CocChoXacNhan as List<RentalCamera.ViewModels.CocChoXacNhanVM>
+                     ?? new List<RentalCamera.ViewModels.CocChoXacNhanVM>();
+    }
+    @if (cocCho.Any())
+    {
+        <section class="panel mb-3" aria-label="Tiền cọc chờ xác nhận">
+            <h3 class="h6 fw-bold mb-3"><i class="bi bi-cash-coin"></i> Tiền cọc chờ xác nhận (@cocCho.Count)</h3>
+            <div class="table-responsive">
+                <table class="table align-middle mb-0">
+                    <thead><tr><th>Mã hợp đồng</th><th>Khách hàng</th><th>Phương thức</th><th class="text-end">Số tiền</th><th></th></tr></thead>
+                    <tbody>
+                        @foreach (var coc in cocCho)
+                        {
+                            <tr>
+                                <td><strong>@coc.MaHopDong</strong></td>
+                                <td>@coc.KhachHang</td>
+                                <td>@(coc.PhuongThuc == "TIEN_MAT" ? "Tiền mặt" : coc.PhuongThuc == "CHUYEN_KHOAN" ? "Chuyển khoản" : "Ví điện tử")</td>
+                                <td class="text-end text-nowrap">@coc.SoTien.ToString("N0") đ</td>
+                                <td class="text-end"><a class="btn btn-primary btn-sm" href="@Url.Action("Details", new { id = coc.MaHopDong })#payment">Xử lý</a></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    }
+
+    @{
+        var khachChuaNhan = ViewBag.KhachChuaNhan as List<string> ?? new List<string>();
+    }
+    @if (khachChuaNhan.Any())
+    {
+        <div class="alert alert-warning" role="status">
+            <strong><i class="bi bi-person-x"></i> @khachChuaNhan.Count hợp đồng đã quá giờ hẹn hơn 2 giờ, chưa bàn giao:</strong>
+            @foreach (var ma in khachChuaNhan)
+            {
+                <a class="ms-2" href="@Url.Action("Details", new { id = ma })">@ma</a>
+            }
+        </div>
+    }
+
+    <!-- Bộ lọc nhanh theo trạng thái thực tế của hợp đồng -->
+    <nav class="sl-contract-quicktabs" aria-label="Lọc nhanh hợp đồng">
+        <button type="button" class="sl-contract-quicktab active" data-contract-filter="ALL" aria-pressed="true">Tất cả <span>@Model.HopDong.Count</span></button>
+        <button type="button" class="sl-contract-quicktab" data-contract-filter="CHO_KY">Chờ ký <span>@Model.HopDong.Count(x => x.TrangThai == "CHO_KY")</span></button>
+        <button type="button" class="sl-contract-quicktab" data-contract-filter="CHO_BAN_GIAO">Chờ bàn giao <span>@Model.HopDong.Count(x => x.TrangThai == "CHO_BAN_GIAO")</span></button>
+        <button type="button" class="sl-contract-quicktab" data-contract-filter="DANG_THUE">Đang thuê <span>@Model.HopDong.Count(x => x.TrangThai == "DANG_THUE")</span></button>
+        <button type="button" class="sl-contract-quicktab" data-contract-filter="CHO_HOAN_TRA">Chờ hoàn trả <span>@Model.HopDong.Count(x => x.TrangThai == "CHO_HOAN_TRA")</span></button>
+        <button type="button" class="sl-contract-quicktab" data-contract-filter="HOAN_THANH">Hoàn thành <span>@Model.HopDong.Count(x => x.TrangThai == "HOAN_THANH")</span></button>
+    </nav>
+    <p class="sl-contract-filter-hint">Bộ lọc nhanh áp dụng trên danh sách đã tải. Dùng bộ lọc phía trên để tìm trên toàn bộ dữ liệu.</p>
 
     <!-- =========================================
          DANH SÁCH HỢP ĐỒNG
@@ -428,6 +478,7 @@
                         <th>Mã hợp đồng</th>
                         <th>Khách hàng</th>
                         <th>Chi nhánh</th>
+                        <th>Nhân viên phụ trách</th>
                         <th>Ngày thuê</th>
                         <th>Ngày trả</th>
                         <th>Tổng tiền</th>
@@ -440,7 +491,7 @@
 
                     @foreach (var x in Model.HopDong)
                     {
-                        <tr>
+                        <tr class="sl-contract-data-row" data-contract-state="@x.TrangThai">
 
                             <td>
                                 <strong class="sl-orders-code">
@@ -467,6 +518,10 @@
                                     <i class="bi bi-shop"></i>
                                     @BranchName(x.MaCuaHang)
                                 </span>
+                            </td>
+
+                            <td>
+                                @(x.MaNhanVien != null && tenNhanVien.TryGetValue(x.MaNhanVien, out var tenNv) ? tenNv : "Chưa phân công")
                             </td>
 
                             <td>
@@ -507,7 +562,7 @@
                     @if (Model.HopDong.Count == 0)
                     {
                         <tr>
-                            <td colspan="8">
+                            <td colspan="9">
 
                                 <div class="sl-orders-empty">
 
@@ -536,7 +591,7 @@
 
 
     <!-- =========================================
-         ĐƠN / GIỎ HÀNG CHỜ XỬ LÝ
+         GIỎ HÀNG CHỜ XỬ LÝ
     ========================================== -->
 
     <section class="sl-orders-list-panel mt-3">
@@ -550,7 +605,7 @@
                 </div>
 
                 <div>
-                    <h3>Đơn / giỏ hàng chờ xử lý</h3>
+                    <h3>Giỏ hàng chờ xử lý</h3>
                     <p>Theo dõi các yêu cầu đặt thuê và giữ chỗ</p>
                 </div>
 
@@ -573,6 +628,7 @@
                         <th>Khách hàng</th>
                         <th>Chi nhánh</th>
                         <th>Ngày tạo</th>
+                        <th>Hạn giữ chỗ</th>
                         <th>Trạng thái</th>
                     </tr>
                 </thead>
@@ -615,6 +671,10 @@
                             </td>
 
                             <td>
+                                @(x.HetHanGiuCho?.ToString("dd/MM/yyyy HH:mm") ?? "—")
+                            </td>
+
+                            <td>
                                 <span class="sl-orders-status @StatusClass(x.TrangThai)">
                                     @Status(x.TrangThai)
                                 </span>
@@ -626,16 +686,16 @@
                     @if (Model.GioHang.Count == 0)
                     {
                         <tr>
-                            <td colspan="5">
+                            <td colspan="6">
 
                                 <div class="sl-orders-empty">
 
                                     <i class="bi bi-cart-x"></i>
 
-                                    <h4>Không có đơn chờ xử lý</h4>
+                                    <h4>Không có giỏ hàng chờ xử lý</h4>
 
                                     <p>
-                                        Hiện không có đơn hoặc giỏ hàng
+                                        Hiện không có giỏ hàng
                                         phù hợp điều kiện tìm kiếm.
                                     </p>
 
@@ -722,7 +782,7 @@
 
 
 <!-- =========================================
-     CSS GIAO DIỆN ĐƠN THUÊ
+     CSS GIAO DIỆN QUẢN LÝ HỢP ĐỒNG
 ========================================== -->
 
 <style>
@@ -1381,3 +1441,14 @@
     }
 }
 </style>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const tabs = document.querySelectorAll('.sl-contract-quicktab');
+    const rows = document.querySelectorAll('.sl-contract-data-row');
+    tabs.forEach(tab => tab.addEventListener('click', function () {
+        const state = tab.dataset.contractFilter;
+        tabs.forEach(item => { item.classList.toggle('active', item === tab); item.setAttribute('aria-pressed', String(item === tab)); });
+        rows.forEach(row => { row.hidden = state !== 'ALL' && row.dataset.contractState !== state; });
+    }));
+});
+</script>

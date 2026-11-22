@@ -1,79 +1,733 @@
 @model DeviceVM
+
 @{
     ViewData["Title"] = "Quản lý thiết bị";
-    var groups = Model.Items.GroupBy(x => x.MaDongMay).OrderBy(g => g.First().DongMay?.TenDongMay).ToList();
+    var isAdmin = Context.Session.GetString("Role") == "ADMIN";
+    var myStore = ViewBag.MaCuaHangNhanVien as string;
+
+    var groups = Model.Items
+        .GroupBy(x => x.MaDongMay)
+        .OrderBy(g => g.First().DongMay?.TenDongMay)
+        .ToList();
+
     var q = Context.Request.Query["q"].ToString();
     var status = Context.Request.Query["status"].ToString();
     var category = Context.Request.Query["category"].ToString();
     var brand = Context.Request.Query["brand"].ToString();
-    var mode = Context.Request.Query["mode"].ToString() == "physical" ? "physical" : "models";
-    string StatusName(string value) => value switch { "SAN_SANG" => "Sẵn sàng", "DANG_THUE" => "Đang thuê", "DANG_GIU" => "Đang giữ", "BAO_TRI" => "Bảo trì", "HONG" => "Hỏng", "NGUNG_KINH_DOANH" => "Ngừng kinh doanh", _ => value.Replace("_", " ") };
+    var modelId = Context.Request.Query["modelId"].ToString();
+
+    var mode = Context.Request.Query["mode"].ToString() == "physical"
+        ? "physical"
+        : "models";
+
+    string StatusName(string value) => value switch
+    {
+        "SAN_SANG" => "Sẵn sàng",
+        "DU_PHONG" => "Dự phòng",
+        "DANG_THUE" => "Đang thuê",
+        "DANG_GIU" => "Đang giữ",
+        "BAO_TRI" => "Bảo trì",
+        "HONG" => "Hỏng",
+        "NGUNG_KINH_DOANH" => "Ngừng kinh doanh",
+        _ => (string.IsNullOrWhiteSpace(value) ? "Không xác định" : NhanHienThi.Ma(value))
+    };
+
+    string StatusClass(string value) => value switch
+    {
+        "SAN_SANG" => "ready",
+        "DU_PHONG" => "reserved",
+        "DANG_THUE" => "rented",
+        "DANG_GIU" => "reserved",
+        "BAO_TRI" => "maintenance",
+        "HONG" => "damaged",
+        "NGUNG_KINH_DOANH" => "inactive",
+        _ => "default"
+    };
 }
-<link rel="stylesheet" href="~/css/pages/equipment-grid.css" asp-append-version="true" />
-<link rel="stylesheet" href="~/css/pages/equipment-filter-polish.css" asp-append-version="true" />
+
+<link rel="stylesheet"
+      href="~/css/pages/equipment-grid.css"
+      asp-append-version="true" />
+
+<link rel="stylesheet"
+      href="~/css/pages/equipment-filter-polish.css"
+      asp-append-version="true" />
+
+
+<!-- =====================================================
+     TIÊU ĐỀ TRANG — GIỮ NGUYÊN
+     ===================================================== -->
+
 <div class="page-head sl-single-head equipment-heading">
-    <div><h1>Quản lý thiết bị</h1><p>Quản lý dòng máy và thiết bị vật lý của cửa hàng</p></div>
-    <a class="btn btn-primary" asp-action="Create"><i class="bi bi-plus-lg"></i> Thêm thiết bị</a>
-</div>
-<section class="panel equipment-filters sl-filter-card" aria-label="Bộ lọc thiết bị">
-    <div class="sl-filter-heading"><div class="sl-filter-heading-icon"><i class="bi bi-sliders2"></i></div><div><h2>Bộ lọc thiết bị</h2><p>Tìm nhanh thiết bị phù hợp theo thông tin và mức giá</p></div></div>
-    <form method="get" asp-action="Index" class="equipment-filter-grid">
-        <input type="hidden" name="mode" value="@mode" />
-        <div class="equipment-search"><label for="equipment-q">Tìm kiếm</label><input id="equipment-q" class="form-control" name="q" value="@q" placeholder="Tên dòng máy, mã thiết bị hoặc serial..." /></div>
-        <div><label for="equipment-category">Danh mục</label><select id="equipment-category" class="form-select" name="category"><option value="">Tất cả</option>@foreach(var c in Model.DanhMuc){<option value="@c.MaDanhMuc" selected="@(category==c.MaDanhMuc)">@c.TenDanhMuc</option>}</select></div>
-        <div><label for="equipment-brand">Thương hiệu</label><select id="equipment-brand" class="form-select" name="brand"><option value="">Tất cả</option>@foreach(var b in Model.ThuongHieu){<option value="@b.MaThuongHieu" selected="@(brand==b.MaThuongHieu)">@b.TenThuongHieu</option>}</select></div>
-        <div><label for="equipment-status">Trạng thái</label><select id="equipment-status" class="form-select" name="status"><option value="">Tất cả</option>@foreach(var s in new[]{"SAN_SANG","DANG_GIU","DANG_THUE","BAO_TRI","HONG","NGUNG_KINH_DOANH"}){<option value="@s" selected="@(status==s)">@StatusName(s)</option>}</select></div>
-        <div class="sl-price-filter"><label for="sl-price-from">Giá từ (đ/ngày)</label><input id="sl-price-from" type="number" min="0" step="1000" name="giaTu" class="form-control" value="@ViewBag.GiaTu" placeholder="Từ" /></div>
-        <div class="sl-price-filter"><label for="sl-price-to">Giá đến (đ/ngày)</label><input id="sl-price-to" type="number" min="0" step="1000" name="giaDen" class="form-control" value="@ViewBag.GiaDen" placeholder="Đến" /></div>
-        <div class="sl-filter-actions"><button class="btn btn-primary" type="submit"><i class="bi bi-funnel"></i> Áp dụng bộ lọc</button>
-        <a class="btn btn-outline-primary" asp-action="Index" asp-route-mode="@mode"><i class="bi bi-arrow-counterclockwise"></i> Xóa bộ lọc</a></div>
-    </form>
-</section>
-<nav class="equipment-mode-tabs" aria-label="Chế độ xem thiết bị">
-    <a class="@(mode=="models"?"active":"")" asp-action="Index" asp-route-q="@q" asp-route-category="@category" asp-route-brand="@brand" asp-route-status="@status" asp-route-mode="models"><i class="bi bi-grid"></i> Dòng máy</a>
-    <a class="@(mode=="physical"?"active":"")" asp-action="Index" asp-route-q="@q" asp-route-category="@category" asp-route-brand="@brand" asp-route-status="@status" asp-route-mode="physical"><i class="bi bi-hdd"></i> Thiết bị vật lý</a>
-</nav>
-@if(mode=="models") {
-    <div class="equipment-card-grid">
-        @foreach(var group in groups) {
-            var first = group.First(); var d = first.DongMay;
-            var photo = Model.Anh.GetValueOrDefault(group.Key, "/images/device1.png");
-            var available = group.Count(x=>x.TrangThai=="SAN_SANG");
-            var rented = group.Count(x=>x.TrangThai=="DANG_THUE");
-            var maintenance = group.Count(x=>x.TrangThai=="BAO_TRI");
-            <article class="equipment-product-card">
-                <div class="equipment-product-top">
-                    <img src="@photo" alt="@d?.TenDongMay" loading="lazy" onerror="this.onerror=null;this.src='/images/device1.png'" />
-                    <div class="equipment-product-info">
-                        <div class="equipment-tags"><span>@group.Key</span><span>@d?.ThuongHieu?.TenThuongHieu</span></div>
-                        <h2>@d?.TenDongMay</h2>
-                        <p>@(string.IsNullOrWhiteSpace(d?.MoTa) ? "Thiết bị cho thuê" : d.MoTa)</p>
-                        <strong>@d?.GiaThueNgay.ToString("N0") đ/ngày</strong>
-                    </div>
-                </div>
-                <div class="equipment-counts">
-                    <div><span>Tổng thiết bị</span><strong>@group.Count() máy</strong></div>
-                    <div><span>Sẵn sàng</span><strong class="is-ready">@available máy</strong></div>
-                    <div><span>Đang thuê</span><strong class="is-rented">@rented máy</strong></div>
-                    <div><span>Bảo trì</span><strong class="is-maintenance">@maintenance máy</strong></div>
-                </div>
-                <a class="btn btn-outline-primary equipment-view" asp-action="Index" asp-route-mode="physical" asp-route-modelId="@group.Key" asp-route-category="@category" asp-route-brand="@brand"><i class="bi bi-camera"></i> Xem thiết bị <i class="bi bi-arrow-right"></i></a>
-            </article>
-        }
+
+    <div>
+        <h1>Quản lý thiết bị</h1>
+        <p>Quản lý dòng máy và thiết bị vật lý của cửa hàng</p>
     </div>
-} else {
-    <section class="sl-device-listing" aria-label="Danh sách thiết bị vật lý">
-        <div class="sl-listing-title"><h2><i class="bi bi-camera"></i> Danh sách thiết bị <span class="sl-count-pill">@Model.Items.Count</span></h2><span class="sl-listing-hint">Thông tin thiết bị thực tế từ hệ thống</span></div>
-        <div class="sl-physical-grid">
-        @foreach(var x in Model.Items.OrderBy(x=>x.DongMay?.TenDongMay).ThenBy(x=>x.MaThietBi)) {
-            var photo = Model.Anh.GetValueOrDefault(x.MaDongMay, "/images/device1.png");
-            <article class="sl-physical-card">
-                <div class="sl-physical-top"><img src="@photo" alt="@x.DongMay?.TenDongMay" loading="lazy" onerror="this.onerror=null;this.src='/images/device1.png'" /><div><span class="sl-device-id">@x.MaThietBi</span><h3>@x.DongMay?.TenDongMay</h3><span class="badge-soft @x.TrangThai.ToLower()">@StatusName(x.TrangThai)</span></div></div>
-                <div class="sl-physical-meta"><div><i class="bi bi-upc-scan"></i> Serial: <strong>@x.SoSerial</strong></div><div><i class="bi bi-clipboard-check"></i> Tình trạng: <strong>@x.TinhTrang.Replace("_", " ")</strong></div><div><i class="bi bi-cash-coin"></i> Giá thuê: <strong>@(x.DongMay?.GiaThueNgay.ToString("N0") ?? "—") đ/ngày</strong></div></div>
-                <div class="sl-physical-actions"><a class="btn btn-primary" asp-action="Details" asp-route-id="@x.MaThietBi"><i class="bi bi-eye"></i> Xem chi tiết</a><a class="btn btn-outline-primary" asp-action="Edit" asp-route-id="@x.MaThietBi"><i class="bi bi-pencil-square"></i> Sửa</a></div>
-            </article>
-        }
+
+    @if (isAdmin)
+    {
+        <div class="d-flex flex-wrap gap-2">
+            <a class="btn btn-outline-primary" asp-controller="DanhMuc" asp-action="Index">
+                <i class="bi bi-tags"></i>
+                Danh mục &amp; dòng máy
+            </a>
+            <a class="btn btn-primary" asp-action="Create">
+                <i class="bi bi-plus-lg"></i>
+                Thêm thiết bị
+            </a>
         </div>
+    }
+
+</div>
+
+
+<!-- =====================================================
+     BỘ LỌC — GIỮ NGUYÊN CHỨC NĂNG
+     ===================================================== -->
+
+<section class="panel equipment-filters sl-filter-card"
+         aria-label="Bộ lọc thiết bị">
+
+    <div class="sl-filter-heading">
+
+        <div class="sl-filter-heading-icon">
+            <i class="bi bi-sliders2"></i>
+        </div>
+
+        <div>
+            <h2>Bộ lọc thiết bị</h2>
+            <p>Tìm nhanh thiết bị phù hợp theo thông tin và mức giá</p>
+        </div>
+
+        <button type="button"
+                id="equipmentFilterToggle"
+                class="btn btn-outline-primary btn-sm sl-filter-toggle"
+                aria-expanded="false"
+                aria-controls="equipmentFilterForm">
+            Mở bộ lọc
+        </button>
+
+    </div>
+
+    <script>
+    // Trên điện thoại bộ lọc thu gọn để thấy danh sách ngay; đang có điều kiện lọc thì giữ mở
+    document.addEventListener("DOMContentLoaded", function () {
+        const toggle = document.getElementById("equipmentFilterToggle");
+        const card = toggle.closest(".sl-filter-card");
+        const params = new URLSearchParams(location.search);
+        ["mode", "trang", "modelId"].forEach(function (key) { params.delete(key); });
+        function setOpen(open) {
+            card.classList.toggle("sl-filter-collapsed", !open);
+            toggle.setAttribute("aria-expanded", open);
+            toggle.textContent = open ? "Thu gọn" : "Mở bộ lọc";
+        }
+        setOpen(params.toString() !== "");
+        toggle.addEventListener("click", function () {
+            setOpen(card.classList.contains("sl-filter-collapsed"));
+        });
+    });
+    </script>
+
+    <form method="get"
+          id="equipmentFilterForm"
+          asp-action="Index"
+          class="equipment-filter-grid">
+
+        <input type="hidden" name="mode" value="@mode" />
+
+        @if (!string.IsNullOrWhiteSpace(modelId))
+        {
+            <input type="hidden" name="modelId" value="@modelId" />
+        }
+
+        <div class="equipment-search">
+
+            <label for="equipment-q">Tìm kiếm</label>
+
+            <input id="equipment-q"
+                   class="form-control"
+                   name="q"
+                   value="@q"
+                   placeholder="Tên dòng máy, mã thiết bị hoặc serial..." />
+
+        </div>
+
+        <div>
+
+            <label for="equipment-category">Danh mục</label>
+
+            <select id="equipment-category"
+                    class="form-select"
+                    name="category">
+
+                <option value="">Tất cả</option>
+
+                @foreach (var c in Model.DanhMuc)
+                {
+                    <option value="@c.MaDanhMuc"
+                            selected="@(category == c.MaDanhMuc)">
+                        @c.TenDanhMuc
+                    </option>
+                }
+
+            </select>
+
+        </div>
+
+        <div>
+
+            <label for="equipment-brand">Thương hiệu</label>
+
+            <select id="equipment-brand"
+                    class="form-select"
+                    name="brand">
+
+                <option value="">Tất cả</option>
+
+                @foreach (var b in Model.ThuongHieu)
+                {
+                    <option value="@b.MaThuongHieu"
+                            selected="@(brand == b.MaThuongHieu)">
+                        @b.TenThuongHieu
+                    </option>
+                }
+
+            </select>
+
+        </div>
+
+        <div>
+
+            <label for="equipment-branch">Chi nhánh</label>
+
+            <select id="equipment-branch"
+                    class="form-select"
+                    name="chiNhanh">
+
+                <option value="">Tất cả</option>
+
+                @foreach (var b in ViewBag.DanhSachChiNhanh as List<CuaHang> ?? new List<CuaHang>())
+                {
+                    <option value="@b.MaCuaHang"
+                            selected="@(ViewBag.ChiNhanhLoc == b.MaCuaHang)">
+                        @b.TenCuaHang
+                    </option>
+                }
+
+            </select>
+
+        </div>
+
+        <div>
+
+            <label for="equipment-status">Trạng thái</label>
+
+            <select id="equipment-status"
+                    class="form-select"
+                    name="status">
+
+                <option value="">Tất cả</option>
+
+                @foreach (var s in new[]
+                {
+                    "SAN_SANG",
+                    "DU_PHONG",
+                    "DANG_GIU",
+                    "DANG_THUE",
+                    "BAO_TRI",
+                    "HONG",
+                    "NGUNG_KINH_DOANH"
+                })
+                {
+                    <option value="@s"
+                            selected="@(status == s)">
+                        @StatusName(s)
+                    </option>
+                }
+
+            </select>
+
+        </div>
+
+        <div class="sl-price-filter">
+
+            <label for="sl-price-from">Giá từ (đ/ngày)</label>
+
+            <input id="sl-price-from"
+                   type="number"
+                   min="0"
+                   step="1000"
+                   name="giaTu"
+                   class="form-control"
+                   value="@ViewBag.GiaTu"
+                   placeholder="Từ" />
+
+        </div>
+
+        <div class="sl-price-filter">
+
+            <label for="sl-price-to">Giá đến (đ/ngày)</label>
+
+            <input id="sl-price-to"
+                   type="number"
+                   min="0"
+                   step="1000"
+                   name="giaDen"
+                   class="form-control"
+                   value="@ViewBag.GiaDen"
+                   placeholder="Đến" />
+
+        </div>
+
+        <div class="sl-filter-actions">
+
+            <button class="btn btn-primary" type="submit">
+                <i class="bi bi-funnel"></i>
+                Áp dụng bộ lọc
+            </button>
+
+            <a class="btn btn-outline-primary"
+               asp-action="Index"
+               asp-route-mode="@mode">
+
+                <i class="bi bi-arrow-counterclockwise"></i>
+                Xóa bộ lọc
+
+            </a>
+
+        </div>
+
+    </form>
+
+</section>
+
+
+<!-- =====================================================
+     HAI TAB DÒNG MÁY / THIẾT BỊ VẬT LÝ
+     ===================================================== -->
+
+<nav class="equipment-mode-tabs"
+     aria-label="Chế độ xem thiết bị">
+
+    <a class="@(mode == "models" ? "active" : "")"
+       asp-action="Index"
+       asp-route-q="@q"
+       asp-route-category="@category"
+       asp-route-brand="@brand"
+       asp-route-status="@status"
+       asp-route-mode="models">
+
+        <i class="bi bi-grid"></i>
+        Dòng máy
+
+    </a>
+
+    <a class="@(mode == "physical" ? "active" : "")"
+       asp-action="Index"
+       asp-route-q="@q"
+       asp-route-category="@category"
+       asp-route-brand="@brand"
+       asp-route-status="@status"
+       asp-route-mode="physical">
+
+        <i class="bi bi-hdd"></i>
+        Thiết bị vật lý
+
+    </a>
+
+</nav>
+
+
+<!-- =====================================================
+     TAB 1 — BẢNG DÒNG MÁY
+     ===================================================== -->
+
+@if (mode == "models")
+{
+    <section class="equipment-table-panel"
+             aria-label="Danh sách dòng máy">
+
+        <div class="equipment-table-heading">
+
+            <div class="equipment-table-title">
+
+                <i class="bi bi-grid-3x3-gap"></i>
+
+                <h2>Danh sách dòng máy</h2>
+
+                <span class="equipment-count-badge">
+                    @groups.Count
+                </span>
+
+            </div>
+
+            <span class="equipment-table-hint">
+                Thông tin dòng máy và số lượng thiết bị
+            </span>
+
+        </div>
+
+        <div class="equipment-table-scroll">
+
+            <table class="equipment-data-table">
+
+                <thead>
+                    <tr>
+                        <th class="equipment-image-column">Ảnh</th>
+                        <th>Mã dòng máy</th>
+                        <th>Tên dòng máy</th>
+                        <th>Thương hiệu</th>
+                        <th class="text-end">Giá thuê/ngày</th>
+                        <th class="text-center">Tổng máy</th>
+                        <th class="text-center">Sẵn sàng</th>
+                        <th class="text-center">Đang thuê</th>
+                        <th class="text-center">Bảo trì</th>
+                        <th class="equipment-actions-column">Thao tác</th>
+                    </tr>
+                </thead>
+
+                <tbody>
+
+                    @foreach (var group in groups)
+                    {
+                        var first = group.First();
+                        var d = first.DongMay;
+
+                        var photo = Model.Anh.GetValueOrDefault(
+                            group.Key,
+                            "/images/device1.png"
+                        );
+
+                        var available = group.Count(
+                            x => x.TrangThai == "SAN_SANG"
+                        );
+
+                        var rented = group.Count(
+                            x => x.TrangThai == "DANG_THUE"
+                        );
+
+                        var maintenance = group.Count(
+                            x => x.TrangThai == "BAO_TRI"
+                        );
+
+                        <tr>
+
+                            <td>
+                                <img class="equipment-table-image"
+                                     src="@photo"
+                                     alt="@d?.TenDongMay"
+                                     loading="lazy"
+                                     onerror="this.onerror=null;this.src='/images/device1.png'" />
+                            </td>
+
+                            <td>
+                                <span class="equipment-code">
+                                    @group.Key
+                                </span>
+                            </td>
+
+                            <td class="equipment-name-cell">
+
+                                <strong>
+                                    @(d?.TenDongMay ?? "Chưa có tên")
+                                </strong>
+
+                                @if (!string.IsNullOrWhiteSpace(d?.MoTa))
+                                {
+                                    <small title="@d.MoTa">
+                                        @d.MoTa
+                                    </small>
+                                }
+
+                            </td>
+
+                            <td>
+                                <span class="equipment-brand">
+                                    @(d?.ThuongHieu?.TenThuongHieu ?? "—")
+                                </span>
+                            </td>
+
+                            <td class="text-end">
+
+                                <strong class="equipment-price">
+                                    @(d?.GiaThueNgay.ToString("N0") ?? "0") đ
+                                </strong>
+
+                            </td>
+
+                            <td class="text-center">
+                                <strong>@group.Count()</strong>
+                            </td>
+
+                            <td class="text-center">
+
+                                <span class="equipment-stat ready">
+                                    @available
+                                </span>
+
+                            </td>
+
+                            <td class="text-center">
+
+                                <span class="equipment-stat rented">
+                                    @rented
+                                </span>
+
+                            </td>
+
+                            <td class="text-center">
+
+                                <span class="equipment-stat maintenance">
+                                    @maintenance
+                                </span>
+
+                            </td>
+
+                            <td class="text-nowrap">
+
+                                <a class="equipment-action-btn outline"
+                                   asp-action="DongMay"
+                                   asp-route-id="@group.Key">
+
+                                    <i class="bi bi-info-circle"></i>
+                                    Chi tiết dòng máy
+                                </a>
+
+                                <a class="equipment-action-btn primary"
+                                   asp-action="Index"
+                                   asp-route-mode="physical"
+                                   asp-route-modelId="@group.Key"
+                                   asp-route-category="@category"
+                                   asp-route-brand="@brand">
+
+                                    <i class="bi bi-eye"></i>
+                                    Xem thiết bị
+
+                                </a>
+
+                            </td>
+
+                        </tr>
+                    }
+
+                    @if (!groups.Any())
+                    {
+                        <tr>
+                            <td colspan="10">
+                                <div class="equipment-empty">
+
+                                    <i class="bi bi-camera"></i>
+
+                                    <h3>Không tìm thấy dòng máy</h3>
+
+                                    <p>Thử thay đổi bộ lọc hoặc từ khóa.</p>
+
+                                    <a class="btn btn-outline-primary"
+                                       asp-action="Index">
+
+                                        Xóa bộ lọc
+
+                                    </a>
+
+                                </div>
+                            </td>
+                        </tr>
+                    }
+
+                </tbody>
+
+            </table>
+
+        </div>
+
     </section>
 }
-@if(!Model.Items.Any()) { <div class="panel text-center py-5"><i class="bi bi-camera fs-2"></i><h3>Không tìm thấy thiết bị</h3><p>Thử thay đổi bộ lọc hoặc từ khóa.</p><a class="btn btn-outline-primary" asp-action="Index">Xóa bộ lọc</a></div> }
+else
+{
+    @* TAB 2: BẢNG THIẾT BỊ VẬT LÝ (không đặt comment HTML giữa } và else, Razor sẽ in chữ else ra trang) *@
+    <section class="equipment-table-panel"
+             aria-label="Danh sách thiết bị vật lý">
+
+        <div class="equipment-table-heading">
+
+            <div class="equipment-table-title">
+
+                <i class="bi bi-camera"></i>
+
+                <h2>Danh sách thiết bị</h2>
+
+                <span class="equipment-count-badge">
+                    @((ViewBag.PhanTrang as RentalCamera.ViewModels.PhanTrangVM)?.Tong ?? Model.Items.Count)
+                </span>
+
+            </div>
+
+            <span class="equipment-table-hint">
+                Thông tin thiết bị thực tế từ hệ thống
+            </span>
+
+        </div>
+
+        <div class="equipment-table-scroll">
+
+            <table class="equipment-data-table equipment-physical-table">
+
+                <thead>
+                    <tr>
+                        <th class="equipment-image-column">Ảnh</th>
+                        <th>Mã thiết bị</th>
+                        <th>Tên thiết bị</th>
+                        <th>Serial</th>
+                        <th>Tình trạng</th>
+                        <th>Trạng thái</th>
+                        <th class="text-end">Giá thuê/ngày</th>
+                        <th class="equipment-actions-column">Thao tác</th>
+                    </tr>
+                </thead>
+
+                <tbody>
+
+                    @foreach (var x in Model.Items
+                        .OrderBy(x => x.DongMay?.TenDongMay)
+                        .ThenBy(x => x.MaThietBi))
+                    {
+                        var photo = Model.Anh.GetValueOrDefault(
+                            x.MaDongMay,
+                            "/images/device1.png"
+                        );
+
+                        <tr>
+
+                            <td>
+
+                                <img class="equipment-table-image"
+                                     src="@photo"
+                                     alt="@x.DongMay?.TenDongMay"
+                                     loading="lazy"
+                                     onerror="this.onerror=null;this.src='/images/device1.png'" />
+
+                            </td>
+
+                            <td>
+
+                                <span class="equipment-code">
+                                    @x.MaThietBi
+                                </span>
+
+                            </td>
+
+                            <td class="equipment-name-cell">
+
+                                <strong>
+                                    @(x.DongMay?.TenDongMay ?? "Chưa có tên")
+                                </strong>
+                                <small class="d-block text-muted">
+                                    <i class="bi bi-shop"></i>
+                                    @(x.CuaHang?.TenCuaHang ?? x.MaCuaHang)
+                                </small>
+
+                            </td>
+
+                            <td>
+
+                                <span class="equipment-serial">
+                                    @x.SoSerial
+                                </span>
+
+                            </td>
+
+                            <td class="equipment-condition">
+
+                                @NhanHienThi.Ma(x.TinhTrang)
+
+                            </td>
+
+                            <td>
+
+                                <span class="equipment-status @StatusClass(x.TrangThai)">
+
+                                    <span class="equipment-status-dot"></span>
+
+                                    @StatusName(x.TrangThai)
+
+                                </span>
+
+                            </td>
+
+                            <td class="text-end">
+
+                                <strong class="equipment-price">
+                                    @(x.DongMay?.GiaThueNgay.ToString("N0") ?? "0") đ
+                                </strong>
+
+                            </td>
+
+                            <td>
+
+                                <div class="equipment-row-actions">
+
+                                    <a class="equipment-action-btn primary"
+                                       asp-action="Details"
+                                       asp-route-id="@x.MaThietBi">
+
+                                        <i class="bi bi-eye"></i>
+                                        Xem
+
+                                    </a>
+
+                                    @if (isAdmin || x.MaCuaHang == myStore)
+                                    {
+                                    <a class="equipment-action-btn outline"
+                                       asp-action="Edit"
+                                       asp-route-id="@x.MaThietBi">
+
+                                        <i class="bi bi-pencil-square"></i>
+                                        Sửa
+
+                                    </a>
+                                    }
+
+                                </div>
+
+                            </td>
+
+                        </tr>
+                    }
+
+                    @if (!Model.Items.Any())
+                    {
+                        <tr>
+                            <td colspan="8">
+
+                                <div class="equipment-empty">
+
+                                    <i class="bi bi-camera"></i>
+
+                                    <h3>Không tìm thấy thiết bị</h3>
+
+                                    <p>Thử thay đổi bộ lọc hoặc từ khóa.</p>
+
+                                    <a class="btn btn-outline-primary"
+                                       asp-action="Index">
+
+                                        Xóa bộ lọc
+
+                                    </a>
+
+                                </div>
+
+                            </td>
+                        </tr>
+                    }
+
+                </tbody>
+
+            </table>
+
+        </div>
+
+        <partial name="_PhanTrang" />
+
+    </section>
+}

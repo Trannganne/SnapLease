@@ -1,4 +1,4 @@
-@model RentalCamera.Models.PhieuPhat
+﻿@model RentalCamera.Models.PhieuPhat
 @using RentalCamera.Models
 
 @{
@@ -38,6 +38,7 @@
 
     <form method="post"
           asp-action="Create"
+          enctype="multipart/form-data"
           id="penaltyCreateForm">
 
         @Html.AntiForgeryToken()
@@ -58,29 +59,12 @@
                 <div class="row g-4">
 
                     <!-- MÃ PHIẾU -->
-                    <div class="col-md-6">
-
-                        <label class="form-label">
-                            Mã phiếu
-                        </label>
-
-                        <input asp-for="MaPhieuPhat"
-                               class="form-control"
-                               readonly />
-
-                        <small class="text-muted">
-                            Mã phiếu được chuẩn bị khi mở biểu mẫu.
-                        </small>
-
-                        <span asp-validation-for="MaPhieuPhat"
-                              class="text-danger"></span>
-
-                    </div>
+                    
 
                     <!-- HỢP ĐỒNG / THIẾT BỊ -->
                     <div class="col-md-6">
 
-                        <label class="form-label">
+                        <label class="form-label" for="penaltyContract">
                             Chi tiết hợp đồng / thiết bị
                             <span class="text-danger">*</span>
                         </label>
@@ -111,7 +95,7 @@
                     <!-- LOẠI VI PHẠM -->
                     <div class="col-md-6">
 
-                        <label class="form-label">
+                        <label class="form-label" for="penaltyType">
                             Loại vi phạm
                             <span class="text-danger">*</span>
                         </label>
@@ -121,20 +105,12 @@
                                 class="form-select"
                                 required>
 
-                            <option value="TRA_TRE">
-                                Trả trễ
-                            </option>
-
                             <option value="HU_HONG">
                                 Hư hỏng
                             </option>
 
-                            <option value="MAT_PHU_KIEN">
-                                Mất phụ kiện
-                            </option>
-
-                            <option value="KHAC">
-                                Khác
+                            <option value="THIEU_PHU_KIEN">
+                                Thiếu phụ kiện
                             </option>
 
                         </select>
@@ -147,7 +123,7 @@
                     <!-- SỐ TIỀN -->
                     <div class="col-md-6">
 
-                        <label class="form-label">
+                        <label class="form-label" for="penaltyAmount">
                             Số tiền phạt (đ)
                             <span class="text-danger">*</span>
                         </label>
@@ -168,70 +144,36 @@
 
                         </div>
 
+                        <small class="text-muted d-block mt-1">
+                            Chỉ nhập 0 đ để miễn bồi thường cho máy đã kiểm tra và ghi nhận đúng lỗi này.
+                        </small>
+
                         <span asp-validation-for="SoTien"
                               class="text-danger"></span>
 
                     </div>
 
                     <!-- NGÀY LẬP -->
-                    <div class="col-md-6">
-
-                        <label class="form-label">
-                            Ngày lập
-                        </label>
-
-                        <input asp-for="NgayLap"
-                               type="datetime-local"
-                               asp-format="{0:yyyy-MM-ddTHH:mm}"
-                               class="form-control" />
-
-                        <span asp-validation-for="NgayLap"
-                              class="text-danger"></span>
-
-                    </div>
+                    
 
                     <!-- TRẠNG THÁI -->
-                    <div class="col-md-6">
-
-                        <label class="form-label">
-                            Trạng thái
-                        </label>
-
-                        <select asp-for="TrangThai"
-                                id="penaltyStatus"
-                                class="form-select">
-
-                            <option value="CHUA_THANH_TOAN">
-                                Chưa thanh toán
-                            </option>
-
-                            <option value="DA_THANH_TOAN">
-                                Đã thanh toán
-                            </option>
-
-                            <option value="HUY">
-                                Hủy
-                            </option>
-
-                        </select>
-
-                        <span asp-validation-for="TrangThai"
-                              class="text-danger"></span>
-
-                    </div>
+                    
 
                     <!-- MÔ TẢ -->
                     <div class="col-12">
 
-                        <label class="form-label">
+                        <label class="form-label" for="penaltyDescription">
                             Mô tả vi phạm
+                            <span class="text-muted small">(không bắt buộc)</span>
                         </label>
 
-                        <textarea asp-for="MoTa"
-                                  id="penaltyDescription"
-                                  class="form-control"
-                                  rows="5"
-                                  placeholder="Mô tả tình trạng vi phạm, mức độ hư hỏng và cách tính phí..."></textarea>
+                        @{ var moTaHienTai = Model?.MoTa ?? ""; }
+                        <select asp-for="MoTa"
+                                id="penaltyDescription"
+                                class="form-select"
+                                data-current="@moTaHienTai">
+                            <option value="">-- Chọn mô tả (bỏ trống sẽ ghi theo loại vi phạm) --</option>
+                        </select>
 
                         <span asp-validation-for="MoTa"
                               class="text-danger"></span>
@@ -290,8 +232,10 @@
                             </p>
 
                             <input type="file"
+                                   name="anh"
                                    id="penaltyEvidenceInput"
                                    class="form-control"
+                                   aria-label="Chọn ảnh bằng chứng vi phạm"
                                    accept="image/jpeg,image/png,image/webp"
                                    multiple />
 
@@ -314,8 +258,7 @@
 
                     <div class="alert alert-info small mt-3 mb-0">
                         <i class="bi bi-info-circle me-1"></i>
-                        Ảnh hiện chỉ được xem trước.
-                        Chức năng lưu ảnh cần đối chiếu API backend.
+                        Ảnh được lưu vào biên bản của hợp đồng sau khi lập phiếu, tối đa 10 ảnh.
                     </div>
 
                 </div>
@@ -340,7 +283,7 @@
                             <div class="penalty-summary-row">
                                 <span>Mã phiếu</span>
                                 <strong id="summaryCode">
-                                    @Model.MaPhieuPhat
+                                    Tự động cấp khi lưu
                                 </strong>
                             </div>
 
@@ -354,7 +297,7 @@
                             <div class="penalty-summary-row">
                                 <span>Loại vi phạm</span>
                                 <strong id="summaryType">
-                                    Trả trễ
+                                    Hư hỏng
                                 </strong>
                             </div>
 
@@ -369,7 +312,7 @@
                             <div class="penalty-summary-row">
                                 <span>Trạng thái</span>
                                 <strong id="summaryStatus">
-                                    Chưa thanh toán
+                                    Chờ xác nhận
                                 </strong>
                             </div>
 
@@ -613,7 +556,6 @@ document.addEventListener("DOMContentLoaded", function () {
     const type = document.getElementById("penaltyType");
     const contract = document.getElementById("penaltyContract");
     const amount = document.getElementById("penaltyAmount");
-    const status = document.getElementById("penaltyStatus");
 
     const evidenceSection = document.getElementById(
         "penaltyEvidenceSection"
@@ -650,9 +592,6 @@ document.addEventListener("DOMContentLoaded", function () {
 
         document.getElementById("summaryAmount").textContent =
             new Intl.NumberFormat("vi-VN").format(value) + " đ";
-
-        document.getElementById("summaryStatus").textContent =
-            status.options[status.selectedIndex].text;
     }
 
     // CHỈ HIỆN ẢNH KHI HƯ HỎNG
@@ -770,11 +709,34 @@ document.addEventListener("DOMContentLoaded", function () {
 
     contract.addEventListener("change", updateSummary);
     amount.addEventListener("input", updateSummary);
-    status.addEventListener("change", updateSummary);
 
     // KHỞI TẠO
     updateEvidenceVisibility();
     updateSummary();
 
 });
+</script>
+
+<script>
+    // Gợi ý mô tả theo loại vi phạm; chọn trong danh sách thay vì tự gõ
+    (function () {
+        const goiY = {
+            HU_HONG: ["Trầy xước thân máy", "Móp hoặc nứt vỏ máy", "Ống kính bị trầy hoặc nứt", "Màn hình bị trầy hoặc vỡ",
+                "Máy không hoạt động, cần sửa chữa", "Máy bị vào nước hoặc ẩm mốc"],
+            THIEU_PHU_KIEN: ["Thiếu pin", "Thiếu sạc hoặc cáp sạc", "Thiếu nắp ống kính", "Thiếu thẻ nhớ",
+                "Thiếu dây đeo", "Thiếu túi hoặc hộp đựng"]
+        };
+        const loai = document.getElementById("penaltyType");
+        const moTa = document.getElementById("penaltyDescription");
+        if (!loai || !moTa) return;
+        function napGoiY(giuLai) {
+            const ds = goiY[loai.value] || [];
+            const cu = giuLai || "";
+            [...moTa.options].slice(1).forEach(o => o.remove());
+            (cu && !ds.includes(cu) ? [...ds, cu] : ds).forEach(v => moTa.add(new Option(v, v)));
+            moTa.value = cu;
+        }
+        loai.addEventListener("change", () => napGoiY(""));
+        napGoiY(moTa.dataset.current);
+    })();
 </script>

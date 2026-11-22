@@ -1,0 +1,387 @@
+/* Phân trang dùng chung */
+.sl-pager {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 12px 16px;
+    border-top: 1px solid #edf3fb;
+}
+
+.sl-pager-info {
+    color: #4f647d;
+    font-size: 13px;
+}
+
+/*
+ * Tăng tương phản chữ lên tối thiểu 4.5:1 (WCAG AA).
+ * Chỉ đổi màu chữ, không đổi bố cục. Dùng !important vì nhiều trang có CSS riêng nằm trong <style> sau file này.
+ */
+
+/* Chữ phụ màu xám */
+.page-head p,
+.overview-subtext,
+.overview-panel-foot,
+.overview-empty,
+.overview-kpi-note,
+.overview-donut-center span,
+.overview-status-row small,
+.overview-upcoming-row small,
+.compare-subtitle,
+.compare-growth span,
+.kpi-content p,
+.donut-center span,
+.equipment-legend-info small,
+.equipment-name-cell small,
+.sl-orders-section-title p,
+.sl-filter-heading p,
+.sl-orders-status.sl-status-gray,
+.device-card-heading p,
+.device-info-item span,
+.device-description span,
+.device-branch small,
+.device-rental-empty p,
+.device-edit-card-heading p,
+.device-edit-help,
+.device-edit-upload span,
+.device-edit-branch-box p,
+.device-edit-branch-box small,
+.penalty-kpi small,
+.penalty-section-heading span,
+.penalty-empty p,
+.penalty-table-footer span,
+.penalty-pager span,
+.penalty-summary-row span,
+.customer-code,
+.customer-card-header span,
+.customer-info-row span,
+.branch-table-code,
+.branch-edit-hint,
+.ed-info-label,
+.ed-history-description,
+.device-preview span,
+.branch-edit-header p,
+.penalty-create-head p,
+.branch-section-title p,
+.branch-breadcrumb,
+.staff-list-heading p,
+.staff-contact small,
+.cost span,
+.sl-stat span,
+.sl-stat small,
+.sl-workspace-head p,
+.sl-tab span,
+.sl-section-title p,
+.sl-search-box small,
+.sl-empty-state p,
+.sl-empty-state b,
+.muted,
+main small.muted,
+p.muted {
+    color: #4f647d !important;
+}
+
+/* Chữ xanh thương hiệu trên nền sáng */
+.overview-panel-head a,
+.overview-table a,
+.overview-task strong,
+.sl-orders-count-badge,
+.device-edit-brand,
+.device-image-count,
+.device-edit-branch-box strong,
+.staff-count,
+.staff-code,
+.staff-avatar,
+.staff-btn:not(.staff-btn-primary),
+.penalty-section-heading h3,
+.customer-total span,
+.customer-card-header h3,
+.customer-status,
+.compare-value,
+.kpi-content strong,
+.report-panel-title h3,
+.branch-reset-btn,
+.ed-code,
+.ed-btn:not(.ed-btn-primary),
+.ed-section-title {
+    color: #0a58ca !important;
+}
+
+/* Nhãn trạng thái trên nền sáng */
+.sl-orders-status.sl-status-orange,
+.overview-badge-warning,
+.maintenance-badge.badge-repair,
+.equipment-stat.maintenance,
+.equipment-status.maintenance,
+.penalty-kpi.kpi-orange span {
+    color: #8a4b00 !important;
+}
+
+.growth-positive,
+.branch-status.active,
+.staff-status,
+.ed-status,
+.penalty-kpi.kpi-green span {
+    color: #05664a !important;
+}
+
+.device-status.danger {
+    color: #a61b1b !important;
+}
+
+/* Chữ trắng trên nút xanh */
+.staff-btn-primary,
+.staff-btn-primary:hover,
+.staff-btn-primary i,
+.ed-btn-primary,
+.ed-btn-primary:hover,
+.ed-btn-primary i,
+.branch-add-btn,
+.branch-add-btn:hover,
+.branch-add-btn i {
+    color: #fff !important;
+}
+
+/* Đầu dải màu đậm hơn để chữ trắng đọc rõ */
+.staff-btn-primary,
+.ed-btn-primary,
+.branch-add-btn {
+    background: linear-gradient(120deg, #0b6bdc, #2459f4) !important;
+}
+
+.staff-btn-primary:hover,
+.ed-btn-primary:hover,
+.branch-add-btn:hover {
+    background: linear-gradient(120deg, #0a5cc0, #1948df) !important;
+}
+
+.report-view-btn,
+.branch-search-btn {
+    background: #0b5ed7 !important;
+}
+
+/* Ô nhập trong bảng nhận trả: đủ rộng để đọc nội dung, bảng tự cuộn ngang khi màn hình hẹp */
+#return-workflow td .form-control {
+    min-width: 170px;
+}
+
+#return-workflow td .form-select {
+    min-width: 130px;
+}
+
+/* Bộ lọc thiết bị: hàng 1 tìm kiếm và danh mục, hàng 2 mức giá và nút thao tác */
+@media (min-width: 1151px) {
+    .sl-filter-card.equipment-filters .equipment-filter-grid {
+        grid-template-columns: repeat(12, minmax(0, 1fr)) !important;
+        gap: 14px 14px !important;
+    }
+
+    .sl-filter-card.equipment-filters .equipment-filter-grid > .equipment-search {
+        grid-column: span 4 !important;
+    }
+
+    .sl-filter-card.equipment-filters .equipment-filter-grid > div:not(.equipment-search):not(.sl-filter-actions) {
+        grid-column: span 2 !important;
+    }
+
+    .sl-filter-card.equipment-filters .equipment-filter-grid > .sl-filter-actions {
+        grid-column: span 8 !important;
+        justify-content: flex-end !important;
+    }
+}
+
+/* Thanh bên: mục menu luôn căn trái, nhãn nhóm căn cùng lề */
+.sidebar nav a {
+    justify-content: flex-start !important;
+    text-align: left !important;
+}
+
+/* Thanh bên thu nhỏ: mọi biểu tượng thẳng một trục giữa */
+@media (min-width: 992px) {
+    body.sl-sidebar-collapsed .sidebar {
+        width: 76px !important;
+        min-width: 76px !important;
+        padding: 18px 10px 14px !important;
+    }
+
+    body.sl-sidebar-collapsed .sidebar .brand {
+        justify-content: center !important;
+        padding: 4px 0 14px !important;
+    }
+
+    body.sl-sidebar-collapsed .sidebar .brand > span:last-child,
+    body.sl-sidebar-collapsed .sidebar .sl-nav-caption,
+    body.sl-sidebar-collapsed .sidebar .sl-sidebar-footer-label,
+    body.sl-sidebar-collapsed .sidebar .nav-label {
+        display: none !important;
+    }
+
+    body.sl-sidebar-collapsed .sidebar .sl-sidebar-scroll {
+        padding: 0 !important;
+    }
+
+    body.sl-sidebar-collapsed .sidebar nav {
+        padding: 6px 0 !important;
+    }
+
+    body.sl-sidebar-collapsed .sidebar nav a {
+        justify-content: center !important;
+        gap: 0 !important;
+        padding: 10px 0 !important;
+    }
+
+    body.sl-sidebar-collapsed .sidebar nav a:hover {
+        transform: none;
+    }
+
+    body.sl-sidebar-collapsed .sidebar nav a i {
+        margin: 0 !important;
+    }
+
+    body.sl-sidebar-collapsed .sidebar .sl-sidebar-profile {
+        justify-content: center !important;
+        min-height: 0 !important;
+        padding: 8px 0 !important;
+    }
+
+    body.sl-sidebar-collapsed .sidebar .sl-sidebar-avatar,
+    body.sl-sidebar-collapsed .sidebar .sl-sidebar-profile-copy {
+        display: none !important;
+    }
+}
+
+/* Quyết toán trong chi tiết hợp đồng */
+.sl-settlement-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+}
+
+.sl-settlement-box {
+    padding: 16px;
+    border: 1px solid #e6eef8;
+    border-radius: 12px;
+}
+
+.sl-settlement-box h3 {
+    margin: 0 0 10px;
+    font-size: 14px;
+    font-weight: 700;
+}
+
+.sl-settlement-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 5px 0;
+    font-size: 13.5px;
+}
+
+.sl-settlement-row.total {
+    margin-top: 6px;
+    padding-top: 10px;
+    border-top: 1px solid #e6eef8;
+    font-weight: 700;
+}
+
+.sl-settlement-row .amount {
+    white-space: nowrap;
+}
+
+.sl-settlement-result {
+    margin-top: 16px;
+    padding: 14px 16px;
+    border-radius: 12px;
+    font-weight: 700;
+}
+
+.sl-settlement-result.refund {
+    background: #e8f7f0;
+    color: #05664a;
+}
+
+.sl-settlement-result.collect {
+    background: #fdecec;
+    color: #a61b1b;
+}
+
+.sl-contract-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 16px;
+    padding: 14px 16px;
+    background: #fff;
+    border: 1px solid #e6eef8;
+    border-radius: 14px;
+}
+
+.sl-contract-actions strong {
+    margin-right: auto;
+    font-size: 14px;
+}
+
+@media (max-width: 767px) {
+    .sl-settlement-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .sl-contract-actions strong {
+        width: 100%;
+    }
+}
+
+/* Nút thu gọn bộ lọc chỉ hiện trên điện thoại */
+.sl-filter-toggle {
+    display: none;
+    margin-left: auto;
+    flex-shrink: 0;
+}
+
+@media (max-width: 767px) {
+    .sl-filter-toggle {
+        display: inline-flex;
+        align-items: center;
+    }
+
+    .sl-filter-card.sl-filter-collapsed > form {
+        display: none !important;
+    }
+
+    .device-edit-delete-image {
+        min-width: 36px;
+        min-height: 36px;
+    }
+
+    /* Vùng bấm đủ lớn cho ngón tay */
+    main .btn,
+    main .page-link,
+    main .form-control,
+    main .form-select {
+        min-height: 40px;
+    }
+
+    main .btn,
+    main .page-link {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    main table a:not(.btn) {
+        display: inline-block;
+        padding-block: 8px;
+    }
+}
+
+/* Đường viền khi di chuyển bằng phím Tab */
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+    outline: 2px solid #0b5ed7;
+    outline-offset: 2px;
+}

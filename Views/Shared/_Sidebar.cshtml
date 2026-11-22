@@ -3,6 +3,13 @@
     string Active(string name) => controller.Equals(name, StringComparison.OrdinalIgnoreCase) ? "active" : "";
     var displayName = Context.Session.GetString("User") ?? "Nhân viên";
     var role = Context.Session.GetString("Role") ?? "";
+    var myStore = ViewBag.MaCuaHangNhanVien as string;
+    var roleLabel = role switch
+    {
+        "ADMIN" => "Quản trị viên · Toàn hệ thống",
+        "NHAN_VIEN" => string.IsNullOrWhiteSpace(myStore) ? "Nhân viên" : $"Nhân viên · {myStore}",
+        _ => "Tài khoản SnapLease"
+    };
 }
 <aside class="sidebar" id="sl-sidebar" aria-label="Điều hướng chính">
     <a class="brand" asp-controller="Home" asp-action="Index" title="Trang tổng quan SnapLease">
@@ -17,8 +24,7 @@
         </nav>
         <div class="nav-label">VẬN HÀNH</div>
         <nav aria-label="Vận hành">
-            <a title="Đơn thuê & hợp đồng" class="@Active("DonThue")" asp-controller="DonThue" asp-action="Index"><i class="bi bi-receipt" aria-hidden="true"></i><span>Đơn thuê & hợp đồng</span></a>
-            <a title="Lịch đặt thiết bị" class="@Active("LichThue")" asp-controller="LichThue" asp-action="Index"><i class="bi bi-calendar3" aria-hidden="true"></i><span>Lịch đặt thiết bị</span></a>
+            <a title="Quản lý hợp đồng" class="@Active("DonThue")" asp-controller="DonThue" asp-action="Index"><i class="bi bi-receipt" aria-hidden="true"></i><span>Quản lý hợp đồng</span></a>            <a title="Lịch đặt thiết bị" class="@Active("LichThue")" asp-controller="LichThue" asp-action="Index"><i class="bi bi-calendar3" aria-hidden="true"></i><span>Lịch đặt thiết bị</span></a>
         </nav>
         <div class="nav-label">TÀI SẢN</div>
         <nav aria-label="Tài sản">
@@ -26,7 +32,7 @@
         is "ADMIN" or "NHAN_VIEN")
             {
                 <a title="Thiết bị"
-                class="@Active("ThietBi")"
+                class="@(string.IsNullOrEmpty(Active("ThietBi")) ? Active("DanhMuc") : "active")"
                 asp-controller="ThietBi"
                 asp-action="Index">
                     <i class="bi bi-camera"></i>
@@ -52,8 +58,7 @@
             asp-action="Index">
                 <i class="bi bi-person-badge"></i>
                 <span>Nhân viên & phân quyền</span>
-            </a>
-        }
+            </a>        }
         </nav>
         <div class="nav-label">HỆ THỐNG</div>
         <nav aria-label="Hệ thống">
@@ -63,7 +68,7 @@
     <div class="sl-sidebar-footer-label">TÀI KHOẢN ĐANG SỬ DỤNG</div>
     <div class="sidebar-bottom sl-sidebar-profile">
         <span class="sl-sidebar-avatar" aria-hidden="true"><i class="bi bi-person"></i></span>
-        <span class="sl-sidebar-profile-copy"><strong>@displayName</strong><small>@(string.IsNullOrWhiteSpace(role) ? "Tài khoản SnapLease" : role)</small></span>
+        <span class="sl-sidebar-profile-copy"><strong>@displayName</strong><small>@roleLabel</small></span>
         <a class="sl-sidebar-logout" title="Đăng xuất" aria-label="Đăng xuất" asp-controller="Auth" asp-action="Logout"><i class="bi bi-box-arrow-right"></i></a>
     </div>
 </aside>

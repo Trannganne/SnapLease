@@ -1,22 +1,26 @@
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using RentalCamera.Data;
 using RentalCamera.Models;
 namespace RentalCamera.Controllers;
-public class GiaHanController:BaseController {
-private readonly RentalCameraDbContext db;public GiaHanController(RentalCameraDbContext db)=>this.db=db;
-public async Task<IActionResult> Index(){var rows=await db.PhuLuc.AsNoTracking().OrderByDescending(x=>x.NgayLap).ToListAsync();return View(rows);}
-public async Task<IActionResult> Details(string id){var x=await db.PhuLuc.AsNoTracking().FirstOrDefaultAsync(x=>x.MaPhuLuc==id);if(x==null)return NotFound();var h=await db.HopDong.AsNoTracking().FirstOrDefaultAsync(z=>z.MaHopDong==x.MaHopDong);if(h==null)return NotFound();ViewBag.HopDong=h;
-var devices=await db.ChiTietHopDong.AsNoTracking().Where(z=>z.MaHopDong==h.MaHopDong).Select(z=>z.MaThietBi).ToListAsync();ViewBag.Devices=await db.ThietBi.AsNoTracking().Where(z=>devices.Contains(z.MaThietBi)).ToListAsync();
-ViewBag.Conflicts=await (from c in db.ChiTietHopDong join other in db.HopDong on c.MaHopDong equals other.MaHopDong where devices.Contains(c.MaThietBi) && other.MaHopDong!=h.MaHopDong && other.TrangThai!="HUY" && other.ThoiGianBanGiao<x.ThoiHanTraMoi && other.ThoiGianTraDuKien>h.ThoiGianTraDuKien select other.MaHopDong).Distinct().ToListAsync();return View(x);}
-[HttpPost,ValidateAntiForgeryToken]public async Task<IActionResult> Review(string id,string decision,string? reason){if(HttpContext.Session.GetString("Role") is not ("ADMIN" or "NHAN_VIEN"))return Forbid();
-var x=await db.PhuLuc.FindAsync(id);if(x==null)return NotFound();if(x.TrangThai!="CHO_DUYET"){TempData["Error"]="Yêu cầu đã được xử lý.";return RedirectToAction("Details",new{id});}
-if(decision=="TU_CHOI"){if(string.IsNullOrWhiteSpace(reason)){TempData["Error"]="Cần nhập lý do từ chối.";return RedirectToAction("Details",new{id});}x.TrangThai="TU_CHOI";x.GhiChu=(x.GhiChu??"")+" | Từ chối: "+reason.Trim();await db.SaveChangesAsync();return RedirectToAction("Details",new{id});}
-if(decision!="DA_DUYET")return BadRequest();
-var h=await db.HopDong.FindAsync(x.MaHopDong);if(h==null)return NotFound();if(x.ThoiHanTraMoi<=h.ThoiGianTraDuKien){TempData["Error"]="Ngày trả mới phải sau ngày trả hiện tại.";return RedirectToAction("Details",new{id});}
-var ids=await db.ChiTietHopDong.Where(z=>z.MaHopDong==h.MaHopDong).Select(z=>z.MaThietBi).ToListAsync();
-var maintenance=await db.ThietBi.AnyAsync(z=>ids.Contains(z.MaThietBi)&&z.TrangThai=="BAO_TRI");
-var conflict=await (from c in db.ChiTietHopDong join other in db.HopDong on c.MaHopDong equals other.MaHopDong where ids.Contains(c.MaThietBi)&&other.MaHopDong!=h.MaHopDong&&other.TrangThai!="HUY"&&other.ThoiGianBanGiao<x.ThoiHanTraMoi&&other.ThoiGianTraDuKien>h.ThoiGianTraDuKien select c.MaChiTietHopDong).AnyAsync();
-if(maintenance||conflict){TempData["Error"]="Không thể duyệt: thiết bị đang bảo trì hoặc trùng lịch thuê. Cần xử lý lịch bảo trì tại hệ thống quản lý lịch trước khi duyệt.";return RedirectToAction("Details",new{id});}
-await using var tx=await db.Database.BeginTransactionAsync();h.ThoiGianTraDuKien=x.ThoiHanTraMoi;h.TongTien+=x.ChiPhiPhatSinh;h.TongTienCoc+=x.TienCocBoSung;x.TrangThai="DA_DUYET";await db.SaveChangesAsync();await tx.CommitAsync();TempData["Ok"]="Đã duyệt gia hạn.";return RedirectToAction("Details",new{id});}
+public class GiaHanController : BaseController {
+    private readonly RentalCameraDbContext db;
+    private readonly IHttpClientFactory clients;
+    public GiaHanController(RentalCameraDbContext db,IHttpClientFactory clients) {this.db=db;this.clients=clients;}
+    private HttpClient Api(){var client=clients.CreateClient("RentalCameraApi");client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",HttpContext.Session.GetString("AccessToken"));return client;}
+    private static readonly JsonSerializerOptions JsonOptions=new(JsonSerializerDefaults.Web);
+    private static async Task<string> Error(HttpResponseMessage response){var body=await response.Content.ReadAsStringAsync();try{using var json=JsonDocument.Parse(body);if(json.RootElement.TryGetProperty("loi",out var message))return message.GetString()??body;}catch(JsonException){}return response.StatusCode==System.Net.HttpStatusCode.Forbidden?"Bạn không có quyền thực hiện thao tác này.":"Hệ thống chưa xử lý được yêu cầu. Vui lòng thử lại sau.";}
+    public async Task<IActionResult> Index(){using var api=Api();using var response=await api.GetAsync("api/gia-han/cho-duyet");if(!response.IsSuccessStatusCode){TempData["Error"]=await Error(response);return View(new List<PhuLuc>());}var rows=await response.Content.ReadFromJsonAsync<List<PhuLuc>>(JsonOptions)??new();return View(rows);}
+    public async Task<IActionResult> Details(string id){using var api=Api();using var response=await api.GetAsync($"api/gia-han/{Uri.EscapeDataString(id)}");if(response.StatusCode==System.Net.HttpStatusCode.NotFound)return NotFound();if(!response.IsSuccessStatusCode){TempData["Error"]=await Error(response);return RedirectToAction(nameof(Index));}var x=await response.Content.ReadFromJsonAsync<PhuLuc>(JsonOptions);if(x==null)return NotFound();var h=await db.HopDong.AsNoTracking().FirstOrDefaultAsync(z=>z.MaHopDong==x.MaHopDong);if(h==null)return NotFound();ViewBag.HopDong=h;var devices=await db.ChiTietHopDong.AsNoTracking().Where(z=>z.MaHopDong==h.MaHopDong).Select(z=>z.MaThietBi).ToListAsync();ViewBag.Devices=await db.ThietBi.AsNoTracking().Where(z=>devices.Contains(z.MaThietBi)).ToListAsync();ViewBag.Conflicts=new List<string>();return View(x);}
+    [HttpPost,ValidateAntiForgeryToken]public async Task<IActionResult> Review(string id,string decision,string? reason){
+        var ghiChu=reason?.Trim()??"";
+        if(decision is not ("DUYET" or "TU_CHOI")){TempData["Error"]="Quyết định xử lý không hợp lệ.";return RedirectToAction(nameof(Details),new{id});}
+        if(decision=="TU_CHOI"&&ghiChu.Length==0){TempData["Error"]="Vui lòng chọn lý do từ chối gia hạn.";return RedirectToAction(nameof(Details),new{id});}
+        if(ghiChu.Length>500){TempData["Error"]="Ghi chú tối đa 500 ký tự.";return RedirectToAction(nameof(Details),new{id});}
+        // Ô lý do chỉ dành cho từ chối; API luôn yêu cầu ghi chú nên duyệt thì dùng câu mặc định
+        if(decision=="DUYET")ghiChu="Đã duyệt gia hạn";
+        using var api=Api();using var request=new HttpRequestMessage(HttpMethod.Put,$"api/gia-han/{Uri.EscapeDataString(id)}/xu-ly"){Content=JsonContent.Create(new{QuyetDinh=decision,GhiChu=ghiChu})};using var response=await api.SendAsync(request);TempData[response.IsSuccessStatusCode?"Ok":"Error"]=response.IsSuccessStatusCode?(decision=="DUYET"?"Đã duyệt; đang chờ khách hàng ký phụ lục.":"Đã từ chối gia hạn."):await Error(response);return RedirectToAction(nameof(Details),new{id});}
 }

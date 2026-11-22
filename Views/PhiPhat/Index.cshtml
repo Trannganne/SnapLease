@@ -1,24 +1,24 @@
-@model IEnumerable<RentalCamera.Controllers.PenaltyRowVM>
+﻿@model IEnumerable<RentalCamera.Controllers.PenaltyRowVM>
 @using System.Linq
 @{
     ViewData["Title"] = "Quản lý phí phạt";
     var rows = Model?.ToList() ?? new List<RentalCamera.Controllers.PenaltyRowVM>();
     var total = rows.Count;
-    var pending = rows.Count(x => x.Phieu.TrangThai == "CHO_DUYET" || x.Phieu.TrangThai == "CHO_XAC_NHAN");
-    var approved = rows.Count(x => x.Phieu.TrangThai == "DA_DUYET" || x.Phieu.TrangThai == "DA_XAC_NHAN");
-    var paid = rows.Count(x => x.Phieu.TrangThai == "DA_THANH_TOAN");
+    var pending = rows.Count(x => x.Phieu.TrangThai == "CHO_XAC_NHAN" || x.Phieu.TrangThai == "CHO_XAC_NHAN");
+    var approved = rows.Count(x => x.Phieu.TrangThai == "DA_XAC_NHAN" || x.Phieu.TrangThai == "DA_XAC_NHAN");
+    var paid = rows.Count(x => x.Phieu.TrangThai == "HUY");
     string StatusName(string s) => s switch {
-        "CHO_DUYET" or "CHO_XAC_NHAN" => "Chờ xác nhận",
-        "DA_DUYET" or "DA_XAC_NHAN" => "Đã xác nhận",
+        "CHO_XAC_NHAN" => "Chờ xác nhận",
+        "DA_XAC_NHAN" => "Đã xác nhận",
         "DA_THANH_TOAN" => "Đã thanh toán",
-        "TU_CHOI" => "Đã từ chối",
-        _ => s.Replace("_", " ")
+        "HUY" => "Đã hủy",
+        _ => NhanHienThi.Ma(s)
     };
     string StatusClass(string s) => s switch {
-        "CHO_DUYET" or "CHO_XAC_NHAN" => "pending",
-        "DA_DUYET" or "DA_XAC_NHAN" => "approved",
+        "CHO_XAC_NHAN" => "pending",
+        "DA_XAC_NHAN" => "approved",
         "DA_THANH_TOAN" => "paid",
-        "TU_CHOI" => "rejected",
+        "HUY" => "rejected",
         _ => "neutral"
     };
 }
@@ -35,15 +35,15 @@
     </div>
 
     <div class="penalty-kpis">
-        <article class="penalty-kpi kpi-blue"><div class="kpi-icon"><i class="bi bi-file-earmark-text"></i></div><div><span>TỔNG PHIẾU PHẠT</span><strong>@total</strong><small>Tổng số phiếu trong hệ thống</small></div></article>
+        <article class="penalty-kpi kpi-blue"><div class="kpi-icon"><i class="bi bi-file-earmark-text"></i></div><div><span>TỔNG PHIẾU PHẠT</span><strong>@total</strong><small>@(ViewBag.IsAdmin == true ? "Tổng số phiếu trong hệ thống" : "Tổng số phiếu tại chi nhánh của bạn")</small></div></article>
         <article class="penalty-kpi kpi-orange"><div class="kpi-icon"><i class="bi bi-clock-history"></i></div><div><span>CHỜ XÁC NHẬN</span><strong>@pending</strong><small>Phiếu phạt cần xử lý</small></div></article>
         <article class="penalty-kpi kpi-green"><div class="kpi-icon"><i class="bi bi-check-circle"></i></div><div><span>ĐÃ XÁC NHẬN</span><strong>@approved</strong><small>Phiếu đã được duyệt</small></div></article>
-        <article class="penalty-kpi kpi-purple"><div class="kpi-icon"><i class="bi bi-credit-card"></i></div><div><span>ĐÃ THANH TOÁN</span><strong>@paid</strong><small>Phiếu đã hoàn tất thu tiền</small></div></article>
+        <article class="penalty-kpi kpi-purple"><div class="kpi-icon"><i class="bi bi-credit-card"></i></div><div><span>ĐÃ HỦY</span><strong>@paid</strong><small>Phiếu đã bị hủy</small></div></article>
     </div>
 
     <section class="penalty-card penalty-filters" aria-label="Bộ lọc phiếu phạt">
         <label class="penalty-search"><span>Tìm kiếm</span><div class="penalty-input-icon"><i class="bi bi-search"></i><input id="penaltySearch" class="form-control" placeholder="Mã phiếu, hợp đồng, thiết bị..." /></div></label>
-        <label><span>Loại vi phạm</span><select id="penaltyType" class="form-select"><option value="">Tất cả</option>@foreach(var t in rows.Select(x => x.Phieu.LoaiViPham).Distinct().OrderBy(x => x)){<option value="@t">@t.Replace("_", " ")</option>}</select></label>
+        <label><span>Loại vi phạm</span><select id="penaltyType" class="form-select"><option value="">Tất cả</option>@foreach(var t in rows.Select(x => x.Phieu.LoaiViPham).Distinct().OrderBy(x => x)){<option value="@t">@NhanHienThi.Ma(t)</option>}</select></label>
         <label><span>Trạng thái</span><select id="penaltyStatus" class="form-select"><option value="">Tất cả</option>@foreach(var s in rows.Select(x => x.Phieu.TrangThai).Distinct().OrderBy(x => x)){<option value="@s">@StatusName(s)</option>}</select></label>
         <label><span>Từ ngày</span><input id="penaltyFrom" class="form-control" type="date" /></label>
         <label><span>Đến ngày</span><input id="penaltyTo" class="form-control" type="date" /></label>
@@ -59,10 +59,10 @@
                 @foreach(var r in rows){
                     <tr class="penalty-data-row" data-search="@(r.Phieu.MaPhieuPhat + " " + r.MaHopDong + " " + r.MaThietBi + " " + r.Phieu.MoTa)" data-type="@r.Phieu.LoaiViPham" data-status="@r.Phieu.TrangThai" data-date="@r.Phieu.NgayLap.ToString("yyyy-MM-dd")">
                         <td><strong>@r.Phieu.MaPhieuPhat</strong></td><td>@r.MaHopDong</td><td>@r.MaThietBi</td>
-                        <td><b>@r.Phieu.LoaiViPham.Replace("_", " ")</b><small class="penalty-desc">@r.Phieu.MoTa</small></td>
+                        <td><b>@NhanHienThi.Ma(r.Phieu.LoaiViPham)</b><small class="penalty-desc">@r.Phieu.MoTa</small></td>
                         <td class="penalty-money">@r.Phieu.SoTien.ToString("N0") đ</td><td>@r.Phieu.NgayLap.ToString("dd/MM/yyyy")</td>
                         <td><span class="penalty-badge @StatusClass(r.Phieu.TrangThai)">@StatusName(r.Phieu.TrangThai)</span></td>
-                        <td><button type="button" class="btn btn-outline-primary btn-sm penalty-detail-button" data-bs-toggle="modal" data-bs-target="#penaltyDetailModal" data-id="@r.Phieu.MaPhieuPhat" data-contract="@r.MaHopDong" data-device="@r.MaThietBi" data-type="@r.Phieu.LoaiViPham.Replace("_", " ")" data-amount="@r.Phieu.SoTien.ToString("N0") đ" data-date="@r.Phieu.NgayLap.ToString("dd/MM/yyyy")" data-status="@StatusName(r.Phieu.TrangThai)" data-status-code="@r.Phieu.TrangThai" data-description="@r.Phieu.MoTa"><i class="bi bi-eye"></i> Chi tiết</button></td>
+                        <td><button type="button" class="btn btn-outline-primary btn-sm penalty-detail-button" data-bs-toggle="modal" data-bs-target="#penaltyDetailModal" data-id="@r.Phieu.MaPhieuPhat" data-contract="@r.MaHopDong" data-device="@r.MaThietBi" data-type="@NhanHienThi.Ma(r.Phieu.LoaiViPham)" data-amount="@r.Phieu.SoTien.ToString("N0") đ" data-date="@r.Phieu.NgayLap.ToString("dd/MM/yyyy")" data-status="@StatusName(r.Phieu.TrangThai)" data-status-code="@r.Phieu.TrangThai" data-can-approve="@((ViewBag.IsAdmin == true || !r.DaCoBienBan) ? "1" : "0")" data-description="@r.Phieu.MoTa"><i class="bi bi-eye"></i> Chi tiết</button></td>
                     </tr>
                 }
                 </tbody>
@@ -78,12 +78,11 @@
         <div class="modal-header"><h5 class="modal-title" id="penaltyModalTitle"><i class="bi bi-file-earmark-check"></i> Chi tiết phiếu phạt</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button></div>
         <div class="modal-body"><div class="penalty-modal-grid">
             <div class="penalty-modal-panel"><h6><i class="bi bi-calendar-check"></i> Thông tin phiếu phạt</h6><dl class="penalty-dl"><dt>Mã phiếu phạt</dt><dd id="detailId"></dd><dt>Mã hợp đồng</dt><dd id="detailContract"></dd><dt>Thiết bị</dt><dd id="detailDevice"></dd><dt>Loại vi phạm</dt><dd id="detailType"></dd><dt>Ngày lập</dt><dd id="detailDate"></dd></dl><label class="form-label mt-3">Nội dung vi phạm</label><div class="penalty-description-box" id="detailDescription"></div></div>
-            <div class="penalty-modal-panel"><h6><i class="bi bi-shield-check"></i> Xử lý phí phạt</h6><span class="text-muted">Số tiền phạt</span><div class="penalty-modal-amount" id="detailAmount"></div><span class="text-muted">Trạng thái hiện tại</span><p class="mt-2"><span id="detailStatus" class="penalty-badge"></span></p><div class="alert alert-info small mt-4 mb-0">Chỉ xác nhận phiếu sau khi đã kiểm tra thông tin vi phạm. Việc đánh dấu đã thu tiền phải được đối chiếu với giao dịch thực tế.</div></div>
+            <div class="penalty-modal-panel"><h6><i class="bi bi-shield-check"></i> Xử lý phí phạt</h6><span class="text-muted">Số tiền phạt</span><div class="penalty-modal-amount" id="detailAmount"></div><span class="text-muted">Trạng thái hiện tại</span><p class="mt-2"><span id="detailStatus" class="penalty-badge"></span></p><div class="alert alert-info small mt-4 mb-0">Chỉ xác nhận phiếu sau khi đã kiểm tra thông tin vi phạm. Khoản phạt được tính khi chốt quyết toán hợp đồng.</div></div>
         </div></div>
-        <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Đóng</button>
-            <form id="penaltyApproveForm" asp-controller="PhiPhat" asp-action="SetStatus" method="post" class="d-none">@Html.AntiForgeryToken()<input type="hidden" name="id" id="approveId" /><input type="hidden" name="status" value="DA_DUYET" /><button class="btn btn-primary" type="submit" onclick="return confirm('Xác nhận duyệt phiếu phạt này?')"><i class="bi bi-check2-circle"></i> Xác nhận phiếu phạt</button></form>
-            <form id="penaltyRejectForm" asp-controller="PhiPhat" asp-action="SetStatus" method="post" class="d-none">@Html.AntiForgeryToken()<input type="hidden" name="id" id="rejectId" /><input type="hidden" name="status" value="TU_CHOI" /><button class="btn btn-outline-danger" type="submit" onclick="return confirm('Từ chối phiếu phạt này?')">Từ chối</button></form>
-            <form id="penaltyPaidForm" asp-controller="PhiPhat" asp-action="SetStatus" method="post" class="d-none">@Html.AntiForgeryToken()<input type="hidden" name="id" id="paidId" /><input type="hidden" name="status" value="DA_THANH_TOAN" /><button class="btn btn-success" type="submit" onclick="return confirm('Bạn đã đối chiếu và xác nhận nhận đủ tiền phạt?')"><i class="bi bi-cash-coin"></i> Đã thu tiền</button></form>
+        <div class="modal-footer"><span id="penaltyNeedAdmin" class="text-muted small me-auto d-none">Máy đã có biên bản nhận trả nên phiếu này chờ Admin duyệt.</span><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Đóng</button>
+            <form id="penaltyApproveForm" asp-controller="PhiPhat" asp-action="SetStatus" method="post" class="d-none">@Html.AntiForgeryToken()<input type="hidden" name="id" id="approveId" /><input type="hidden" name="status" value="DA_XAC_NHAN" /><button class="btn btn-primary" type="submit" onclick="return slXacNhanNut(this, 'Xác nhận duyệt phiếu phạt này?')"><i class="bi bi-check2-circle"></i> Xác nhận phiếu phạt</button></form>
+            <form id="penaltyRejectForm" asp-controller="PhiPhat" asp-action="SetStatus" method="post" class="d-none">@Html.AntiForgeryToken()<input type="hidden" name="id" id="rejectId" /><input type="hidden" name="status" value="HUY" /><button class="btn btn-outline-danger" type="submit" onclick="return slXacNhanNut(this, 'Từ chối phiếu phạt này?')">Từ chối</button></form>
         </div>
     </div></div>
 </div>
@@ -111,7 +110,10 @@ document.addEventListener('DOMContentLoaded', function () {
         const q = $('penaltySearch').value.trim().toLocaleLowerCase('vi');
         const type = $('penaltyType').value, status = $('penaltyStatus').value;
         const from = $('penaltyFrom').value, to = $('penaltyTo').value;
-        filtered = all.filter(r => (!q || r.dataset.search.toLocaleLowerCase('vi').includes(q)) && (!type || r.dataset.type === type) && (!status || r.dataset.status === status) && (!from || r.dataset.date >= from) && (!to || r.dataset.date <= to));
+        $('penaltyEmpty').querySelector('p').textContent = from && to && from > to
+            ? 'Từ ngày phải trước hoặc bằng đến ngày.'
+            : 'Không tìm thấy phiếu phạt phù hợp.';
+        filtered =all.filter(r => (!q || r.dataset.search.toLocaleLowerCase('vi').includes(q)) && (!type || r.dataset.type === type) && (!status || r.dataset.status === status) && (!from || r.dataset.date >= from) && (!to || r.dataset.date <= to));
         page = 1; draw();
     }
     $('penaltyApply').addEventListener('click', apply);
@@ -122,12 +124,13 @@ document.addEventListener('DOMContentLoaded', function () {
     document.querySelectorAll('.penalty-detail-button').forEach(btn => btn.addEventListener('click', function () {
         const d = this.dataset;
         ['Id','Contract','Device','Type','Date','Description','Amount','Status'].forEach(key => $('detail' + key).textContent = d[key.toLowerCase()] || '—');
-        ['approveId','rejectId','paidId'].forEach(id => $(id).value = d.id);
-        const pending = d.statusCode === 'CHO_DUYET';
-        const approved = d.statusCode === 'DA_DUYET';
-        $('penaltyApproveForm').classList.toggle('d-none', !pending);
+        ['approveId','rejectId'].forEach(id => $(id).value = d.id);
+        const pending = d.statusCode === 'CHO_XAC_NHAN' && d.type !== 'Trả trễ';
+        const approved = d.statusCode === 'DA_XAC_NHAN';
+        const canApprove = pending && d.canApprove === '1';
+        $('penaltyApproveForm').classList.toggle('d-none', !canApprove);
+        $('penaltyNeedAdmin').classList.toggle('d-none', !pending || canApprove);
         $('penaltyRejectForm').classList.toggle('d-none', !pending);
-        $('penaltyPaidForm').classList.toggle('d-none', !approved);
         const badge = $('detailStatus');
         badge.className = 'penalty-badge ' + (pending ? 'pending' : approved ? 'approved' : d.statusCode === 'DA_THANH_TOAN' ? 'paid' : 'neutral');
     }));

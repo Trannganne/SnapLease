@@ -1,3 +1,673 @@
-/* Equipment page — uses shared Geek Blue design tokens. */
-.equipment-heading{margin-bottom:20px}.equipment-filters{margin-bottom:16px}.equipment-filter-grid{display:grid;grid-template-columns:minmax(230px,2fr) repeat(3,minmax(130px,1fr)) auto auto;gap:12px;align-items:end}.equipment-filter-grid label{display:block;font-size:12px;font-weight:700;margin-bottom:7px}.equipment-filter-grid .btn{white-space:nowrap}.equipment-mode-tabs{display:flex;gap:8px;margin:0 0 18px}.equipment-mode-tabs a{padding:10px 18px;border-radius:var(--radius-md,8px);background:var(--color-surface,#fff);color:var(--color-text,#14213d);text-decoration:none;font-size:13px;font-weight:600}.equipment-mode-tabs a.active{background:var(--color-primary,var(--geekblue-6));color:var(--color-surface,#fff)}.equipment-mode-tabs i{margin-right:7px}.equipment-card-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}.equipment-product-card{min-width:0;display:flex;flex-direction:column;padding:18px;background:var(--color-surface,#fff);border:1px solid var(--color-border,var(--geekblue-2));border-radius:var(--radius-lg,14px);box-shadow:var(--shadow-sm,0 2px 10px rgba(0,0,0,.04));transition:box-shadow .2s,transform .2s}.equipment-product-card:hover{box-shadow:var(--shadow-md,0 5px 18px rgba(0,0,0,.08));transform:translateY(-2px)}.equipment-product-top{display:flex;gap:14px;min-height:135px;align-items:center}.equipment-product-top img{width:36%;max-width:150px;height:112px;object-fit:contain;border-radius:var(--radius-md,8px);background:var(--color-bg-page,var(--geekblue-1))}.equipment-product-info{min-width:0;flex:1}.equipment-tags{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:8px}.equipment-tags span{font-size:11px;background:var(--geekblue-1);color:var(--geekblue-8);padding:3px 7px;border-radius:5px}.equipment-product-info h2{font-size:16px;font-weight:700;line-height:1.35;margin:0 0 5px;color:var(--color-text,#14213d)}.equipment-product-info p{font-size:12px;color:var(--color-text-muted,#66748e);margin:0 0 6px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.equipment-product-info strong{font-size:15px;color:var(--color-primary,var(--geekblue-6))}.equipment-counts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;border-top:1px solid var(--color-border,var(--geekblue-2));padding:14px 0;margin-top:auto}.equipment-counts div{min-width:0}.equipment-counts span{display:block;font-size:11px;color:var(--color-text-muted,#66748e);white-space:nowrap}.equipment-counts strong{display:block;font-size:13px;margin-top:4px}.equipment-counts .is-ready{color:var(--color-success,#00875a)}.equipment-counts .is-rented{color:var(--color-primary,var(--geekblue-6))}.equipment-counts .is-maintenance{color:var(--color-warning,#e68a00)}.equipment-view{display:block;text-align:center;width:100%;font-weight:600;font-size:13px}.equipment-physical-panel .table{margin:0}.equipment-physical-panel th{white-space:nowrap}@media(max-width:1300px){.equipment-card-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.equipment-filter-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.equipment-search{grid-column:span 3}}@media(max-width:760px){.equipment-card-grid{grid-template-columns:1fr}.equipment-filter-grid{grid-template-columns:1fr 1fr}.equipment-search{grid-column:span 2}.equipment-product-top img{width:35%}.equipment-counts span{white-space:normal}}@media(max-width:440px){.equipment-filter-grid{grid-template-columns:1fr}.equipment-search{grid-column:auto}.equipment-counts{gap:3px}.equipment-counts span{font-size:10px}}
-@media(prefers-reduced-motion:reduce){.equipment-product-card{transition:none}.equipment-product-card:hover{transform:none}}
+/* ==========================================================
+   SNAPLEASE — EQUIPMENT MANAGEMENT TABLE
+   Uses existing Geek Blue design tokens
+   ========================================================== */
+
+.equipment-heading {
+    margin-bottom: 20px;
+}
+
+.equipment-filters {
+    margin-bottom: 16px;
+}
+
+/* ==========================================================
+   FILTERS — PRESERVE EXISTING LAYOUT
+   ========================================================== */
+
+.equipment-filter-grid {
+    display: grid;
+    grid-template-columns:
+        minmax(230px, 2fr)
+        repeat(3, minmax(130px, 1fr))
+        auto auto;
+    gap: 12px;
+    align-items: end;
+}
+
+.equipment-filter-grid label {
+    display: block;
+    margin-bottom: 7px;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.equipment-filter-grid .btn {
+    white-space: nowrap;
+}
+
+/* ==========================================================
+   MODE TABS
+   ========================================================== */
+
+.equipment-mode-tabs {
+    display: flex;
+    gap: 8px;
+    margin: 0 0 18px;
+}
+
+.equipment-mode-tabs a {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+
+    padding: 11px 20px;
+
+    border: 1px solid var(--color-border, #d6e4ff);
+    border-radius: var(--radius-md, 9px);
+
+    background: var(--color-surface, #fff);
+    color: var(--color-text, #14213d);
+
+    text-decoration: none;
+    font-size: 13px;
+    font-weight: 600;
+
+    transition: all .2s ease;
+}
+
+.equipment-mode-tabs a:hover {
+    color: var(--color-primary, #165dff);
+    border-color: #91baff;
+    background: #f5f9ff;
+}
+
+.equipment-mode-tabs a.active {
+    background: var(--color-primary, #165dff);
+    border-color: var(--color-primary, #165dff);
+    color: #fff;
+
+    box-shadow: 0 3px 9px rgba(22, 93, 255, .13);
+}
+
+.equipment-mode-tabs i {
+    font-size: 15px;
+}
+
+/* ==========================================================
+   TABLE PANEL
+   ========================================================== */
+
+.equipment-table-panel {
+    width: 100%;
+    min-width: 0;
+
+    background: var(--color-surface, #fff);
+
+    border: 1px solid var(--color-border, #d6e4ff);
+    border-radius: 15px;
+
+    box-shadow: var(
+        --shadow-sm,
+        0 3px 12px rgba(0, 0, 0, .04)
+    );
+
+    overflow: hidden;
+}
+
+/* ==========================================================
+   TABLE HEADING
+   ========================================================== */
+
+.equipment-table-heading {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+
+    gap: 12px;
+
+    padding: 18px 22px;
+
+    border-bottom: 1px solid var(--color-border, #d6e4ff);
+}
+
+.equipment-table-title {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.equipment-table-title > i {
+    font-size: 21px;
+    color: var(--color-primary, #165dff);
+}
+
+.equipment-table-title h2 {
+    margin: 0;
+
+    color: var(--color-text, #14213d);
+
+    font-size: 17px;
+    font-weight: 700;
+}
+
+.equipment-count-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+
+    min-width: 30px;
+
+    padding: 5px 10px;
+
+    background: #e8f1ff;
+    color: var(--color-primary, #165dff);
+
+    border-radius: 20px;
+
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.equipment-table-hint {
+    color: var(--color-text-muted, #66748e);
+    font-size: 12px;
+}
+
+/* ==========================================================
+   TABLE SCROLL
+   ========================================================== */
+
+.equipment-table-scroll {
+    width: 100%;
+    overflow-x: auto;
+    scrollbar-width: thin;
+    scrollbar-color: #c2d5f5 transparent;
+}
+
+.equipment-table-scroll::-webkit-scrollbar {
+    height: 7px;
+}
+
+.equipment-table-scroll::-webkit-scrollbar-thumb {
+    background: #c2d5f5;
+    border-radius: 10px;
+}
+
+/* ==========================================================
+   DATA TABLE
+   ========================================================== */
+
+.equipment-data-table {
+    width: 100%;
+    min-width: 1050px;
+
+    border-collapse: collapse;
+    border-spacing: 0;
+
+    font-family: inherit;
+    font-size: 13px;
+
+    color: var(--color-text, #14213d);
+}
+
+.equipment-data-table thead {
+    background: #edf4ff;
+}
+
+.equipment-data-table thead th {
+    padding: 15px 13px;
+
+    background: #edf4ff;
+    color: #243b68;
+
+    border-bottom: 1px solid #d6e4ff;
+
+    font-size: 12px;
+    font-weight: 700;
+    text-align: left;
+
+    white-space: nowrap;
+}
+
+.equipment-data-table thead th.text-center {
+    text-align: center;
+}
+
+.equipment-data-table thead th.text-end {
+    text-align: right;
+}
+
+.equipment-data-table tbody tr {
+    transition: background .18s ease;
+}
+
+.equipment-data-table tbody tr:nth-child(even) {
+    background: #fbfcff;
+}
+
+.equipment-data-table tbody tr:hover {
+    background: #f0f6ff;
+}
+
+.equipment-data-table tbody td {
+    padding: 12px 13px;
+
+    border-bottom: 1px solid #e6edf9;
+
+    vertical-align: middle;
+}
+
+.equipment-data-table tbody tr:last-child td {
+    border-bottom: none;
+}
+
+.equipment-data-table td.text-center {
+    text-align: center;
+}
+
+.equipment-data-table td.text-end {
+    text-align: right;
+}
+
+/* ==========================================================
+   IMAGE
+   ========================================================== */
+
+.equipment-image-column {
+    width: 82px;
+}
+
+.equipment-table-image {
+    display: block;
+
+    width: 62px;
+    height: 62px;
+
+    padding: 4px;
+
+    object-fit: contain;
+
+    background: #f4f7fc;
+
+    border: 1px solid #e4ecf9;
+    border-radius: 10px;
+}
+
+/* ==========================================================
+   DEVICE CODE
+   ========================================================== */
+
+.equipment-code {
+    display: inline-block;
+
+    padding: 6px 9px;
+
+    background: #edf3ff;
+    color: #1d4ed8;
+
+    border-radius: 7px;
+
+    font-size: 12px;
+    font-weight: 700;
+
+    white-space: nowrap;
+}
+
+/* ==========================================================
+   DEVICE NAME
+   ========================================================== */
+
+.equipment-name-cell {
+    min-width: 190px;
+    max-width: 290px;
+}
+
+.equipment-name-cell strong {
+    display: block;
+
+    color: #14213d;
+
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1.5;
+}
+
+.equipment-name-cell small {
+    display: -webkit-box;
+
+    margin-top: 5px;
+
+    color: #71809b;
+
+    font-size: 11px;
+    line-height: 1.5;
+
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+
+    overflow: hidden;
+}
+
+/* ==========================================================
+   BRAND
+   ========================================================== */
+
+.equipment-brand {
+    display: inline-block;
+
+    padding: 5px 9px;
+
+    background: #f0f4ff;
+    color: #3153a0;
+
+    border-radius: 6px;
+
+    font-size: 12px;
+    font-weight: 600;
+
+    white-space: nowrap;
+}
+
+/* ==========================================================
+   PRICE
+   ========================================================== */
+
+.equipment-price {
+    color: var(--color-primary, #165dff);
+
+    font-size: 13px;
+    font-weight: 700;
+
+    white-space: nowrap;
+}
+
+/* ==========================================================
+   STATISTICS
+   ========================================================== */
+
+.equipment-stat {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+
+    min-width: 35px;
+
+    padding: 6px 10px;
+
+    border-radius: 8px;
+
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.equipment-stat.ready {
+    background: #e5f8ed;
+    color: #07804d;
+}
+
+.equipment-stat.rented {
+    background: #e8f1ff;
+    color: #165dff;
+}
+
+.equipment-stat.maintenance {
+    background: #fff3df;
+    color: #b76b00;
+}
+
+/* ==========================================================
+   PHYSICAL DEVICE
+   ========================================================== */
+
+.equipment-physical-table {
+    min-width: 1100px;
+}
+
+.equipment-serial {
+    color: #243b68;
+
+    font-size: 12px;
+    font-weight: 600;
+
+    white-space: nowrap;
+}
+
+.equipment-condition {
+    max-width: 250px;
+
+    color: #475569;
+
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+/* ==========================================================
+   STATUS BADGES
+   ========================================================== */
+
+.equipment-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+
+    padding: 7px 10px;
+
+    border-radius: 8px;
+
+    font-size: 12px;
+    font-weight: 700;
+
+    white-space: nowrap;
+}
+
+.equipment-status-dot {
+    display: inline-block;
+
+    width: 7px;
+    height: 7px;
+
+    border-radius: 50%;
+
+    background: currentColor;
+}
+
+.equipment-status.ready {
+    background: #e5f8ed;
+    color: #07804d;
+}
+
+.equipment-status.rented {
+    background: #e8f1ff;
+    color: #165dff;
+}
+
+.equipment-status.reserved {
+    background: #eef2ff;
+    color: #4f46e5;
+}
+
+.equipment-status.maintenance {
+    background: #fff3df;
+    color: #b76b00;
+}
+
+.equipment-status.damaged {
+    background: #fee8e8;
+    color: #c53030;
+}
+
+.equipment-status.inactive {
+    background: #edf0f5;
+    color: #64748b;
+}
+
+.equipment-status.default {
+    background: #edf0f5;
+    color: #475569;
+}
+
+/* ==========================================================
+   ACTION BUTTONS
+   ========================================================== */
+
+.equipment-actions-column {
+    min-width: 160px;
+}
+
+.equipment-row-actions {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+}
+
+.equipment-action-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+
+    gap: 6px;
+
+    padding: 9px 12px;
+
+    border: 1px solid transparent;
+    border-radius: 8px;
+
+    font-size: 12px;
+    font-weight: 700;
+
+    text-decoration: none;
+    white-space: nowrap;
+
+    transition: all .2s ease;
+}
+
+.equipment-action-btn.primary {
+    background: var(--color-primary, #165dff);
+    border-color: var(--color-primary, #165dff);
+    color: #fff;
+}
+
+.equipment-action-btn.primary:hover {
+    background: #0b4bd4;
+    border-color: #0b4bd4;
+    color: #fff;
+}
+
+.equipment-action-btn.outline {
+    background: #fff;
+    border-color: #a9c7ff;
+    color: var(--color-primary, #165dff);
+}
+
+.equipment-action-btn.outline:hover {
+    background: #edf4ff;
+    color: #0b4bd4;
+}
+
+/* ==========================================================
+   EMPTY STATE
+   ========================================================== */
+
+.equipment-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+
+    min-height: 230px;
+
+    padding: 30px;
+
+    text-align: center;
+}
+
+.equipment-empty > i {
+    margin-bottom: 14px;
+
+    color: #8ba7d9;
+    font-size: 36px;
+}
+
+.equipment-empty h3 {
+    margin: 0 0 8px;
+
+    color: #14213d;
+
+    font-size: 17px;
+    font-weight: 700;
+}
+
+.equipment-empty p {
+    margin-bottom: 18px;
+
+    color: #71809b;
+    font-size: 13px;
+}
+
+/* ==========================================================
+   RESPONSIVE
+   ========================================================== */
+
+@media (max-width: 1300px) {
+
+    .equipment-filter-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .equipment-search {
+        grid-column: span 3;
+    }
+
+    .equipment-table-heading {
+        padding: 16px;
+    }
+
+}
+
+@media (max-width: 760px) {
+
+    .equipment-filter-grid {
+        grid-template-columns: 1fr 1fr;
+    }
+
+    .equipment-search {
+        grid-column: span 2;
+    }
+
+    .equipment-mode-tabs {
+        flex-wrap: wrap;
+    }
+
+    .equipment-table-heading {
+        align-items: flex-start;
+    }
+
+    .equipment-table-hint {
+        width: 100%;
+    }
+
+}
+
+@media (max-width: 440px) {
+
+    .equipment-filter-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .equipment-search {
+        grid-column: auto;
+    }
+
+    .equipment-mode-tabs a {
+        flex: 1;
+        justify-content: center;
+        padding: 10px;
+    }
+
+    .equipment-table-title h2 {
+        font-size: 15px;
+    }
+
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+    .equipment-data-table tbody tr,
+    .equipment-action-btn,
+    .equipment-mode-tabs a {
+        transition: none;
+    }
+
+}

@@ -2,6 +2,12 @@
     var displayName = Context.Session.GetString("User") ?? "Tài khoản";
     var role = Context.Session.GetString("Role") ?? "";
     var title = ViewData["Title"]?.ToString() ?? "Tổng quan";
+    var roleLabel = role switch
+    {
+        "ADMIN" => "Quản trị viên",
+        "NHAN_VIEN" => "Nhân viên",
+        _ => role
+    };
 }
 <header class="topbar" role="banner">
     <button type="button" id="sl-sidebar-toggle" class="sl-shell-toggle" aria-label="Thu gọn hoặc mở thanh điều hướng" aria-controls="sl-sidebar" aria-expanded="true"><i class="bi bi-list" aria-hidden="true"></i></button>
@@ -64,7 +70,7 @@
         <div class="sl-header-user dropdown">
             <button class="dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Mở menu tài khoản">
                 <span class="sl-avatar" aria-hidden="true"><i class="bi bi-person-fill"></i></span>
-                <span class="sl-user-label"><strong>@displayName</strong><small class="d-block">@role</small></span>
+                <span class="sl-user-label"><strong>@displayName</strong><small class="d-block">@roleLabel</small></span>
             </button>
             <ul class="dropdown-menu dropdown-menu-end">
                 <li><span class="dropdown-header">@displayName</span></li>

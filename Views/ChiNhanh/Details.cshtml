@@ -1,8 +1,11 @@
-@model RentalCamera.Models.CuaHang
+﻿@model RentalCamera.Models.CuaHang
 @using RentalCamera.ViewModels
 
 @{
     ViewData["Title"] = "Chi tiết chi nhánh";
+    var isAdmin = Context.Session.GetString("Role") == "ADMIN";
+    var canViewReviews = ViewBag.CanViewReviews as bool? ?? false;
+    var myStore = ViewBag.MaCuaHangNhanVien as string;
 
     var devices = ViewBag.Devices as List<RentalCamera.Models.ThietBi>
         ?? new();
@@ -29,12 +32,13 @@
     string StatusLabel(string status) => status switch
     {
         "SAN_SANG" => "Sẵn sàng",
+        "DU_PHONG" => "Dự phòng",
         "DANG_GIU" => "Đang giữ",
         "DANG_THUE" => "Đang thuê",
         "BAO_TRI" => "Bảo trì",
         "HONG" => "Hỏng",
         "NGUNG_KINH_DOANH" => "Ngừng kinh doanh",
-        _ => status.Replace("_", " ")
+        _ => NhanHienThi.Ma(status)
     };
 
     string StatusClass(string status) => status switch
@@ -47,6 +51,10 @@
         _ => "secondary"
     };
 }
+
+<link rel="stylesheet"
+      href="~/css/pages/chinhanh-table.css"
+      asp-append-version="true" />
 
 <div class="branch-detail">
 
@@ -102,13 +110,31 @@
 
         </div>
 
-        <button type="button"
-                class="btn btn-primary"
-                data-bs-toggle="modal"
-                data-bs-target="#editBranchModal">
-            <i class="bi bi-pencil-square me-1"></i>
-            Sửa chi nhánh
-        </button>
+        <div class="d-flex flex-wrap gap-2 align-items-start">
+            @if (canViewReviews)
+            {
+                <a asp-controller="LichThue" asp-action="Index" asp-route-chiNhanh="@(isAdmin ? Model.MaCuaHang : null)"
+                   class="btn btn-outline-primary">
+                    <i class="bi bi-calendar-week me-1"></i>
+                    Xem lịch
+                </a>
+                <a asp-controller="DonThue" asp-action="Index" asp-route-chiNhanh="@(isAdmin ? Model.MaCuaHang : null)"
+                   class="btn btn-outline-primary">
+                    <i class="bi bi-file-earmark-text me-1"></i>
+                    Xem hợp đồng
+                </a>
+            }
+            @if (isAdmin)
+            {
+            <button type="button"
+                    class="btn btn-primary"
+                    data-bs-toggle="modal"
+                    data-bs-target="#editBranchModal">
+                <i class="bi bi-pencil-square me-1"></i>
+                Sửa chi nhánh
+            </button>
+            }
+        </div>
 
     </div>
 
@@ -121,10 +147,12 @@
 
             <i class="bi bi-camera"></i>
             Thiết bị tại chi nhánh
-            <span>@devices.Count</span>
+            <span>@((ViewBag.PhanTrang as PhanTrangVM)?.Tong ?? devices.Count)</span>
 
         </button>
 
+        @if (canViewReviews)
+        {
         <button type="button"
                 class="branch-tab"
                 data-tab="reviews">
@@ -134,6 +162,7 @@
             <span>@total</span>
 
         </button>
+        }
 
     </div>
 
@@ -162,10 +191,11 @@
 
                 <input name="q"
                        value="@ViewBag.Q"
+                       aria-label="Tìm mã, serial hoặc tên dòng máy"
                        placeholder="Tìm mã, serial, tên dòng máy..." />
             </div>
 
-            <select name="dongMay" class="form-select">
+            <select name="dongMay" class="form-select" aria-label="Lọc theo dòng máy">
                 <option value="">Tất cả dòng máy</option>
 
                 @foreach (var m in models)
@@ -177,12 +207,13 @@
                 }
             </select>
 
-            <select name="status" class="form-select">
+            <select name="status" class="form-select" aria-label="Lọc theo trạng thái">
                 <option value="">Mọi trạng thái</option>
 
                 @foreach (var state in new[]
                 {
                     "SAN_SANG",
+                    "DU_PHONG",
                     "DANG_GIU",
                     "DANG_THUE",
                     "BAO_TRI",
@@ -205,69 +236,81 @@
         </form>
 
         <!-- DANH SÁCH THIẾT BỊ -->
-        <div class="row g-3">
-
-            @foreach (var d in devices)
-            {
-                <div class="col-md-6 col-xl-4">
-
-                    <div class="branch-device-card">
-
-                        <div class="branch-device-top">
-
-                            <span class="device-status @StatusClass(d.TrangThai)">
-                                @StatusLabel(d.TrangThai)
-                            </span>
-
-                        </div>
-
-                        <div class="branch-device-image">
-
-                            @if (images.TryGetValue(d.MaDongMay, out var url))
-                            {
-                                <img src="@url"
-                                     alt="@d.DongMay?.TenDongMay" />
-                            }
-                            else
-                            {
-                                <i class="bi bi-camera"></i>
-                            }
-
-                        </div>
-
-                        <div class="branch-device-body">
-
-                            <h4>@d.DongMay?.TenDongMay</h4>
-
-                            <p>
-                                Serial: @d.SoSerial
-                            </p>
-
-                            <strong class="branch-price">
-                                @d.DongMay?.GiaThueNgay.ToString("N0")
-                                đ/ngày
-                            </strong>
-
-                            <div class="branch-device-actions">
-
-                                <a asp-controller="ThietBi"
-                                   asp-action="Details"
-                                   asp-route-id="@d.MaThietBi"
-                                   class="btn btn-outline-primary">
-
-                                    Chi tiết
-                                </a>
-
-                            </div>
-
-                        </div>
-
-                    </div>
-
-                </div>
-            }
-
+        @if (devices.Any())
+        {
+        <div class="branch-table-card">
+            <div class="branch-table-scroll">
+                <table class="branch-table">
+                    <thead>
+                        <tr>
+                            <th scope="col">Ảnh</th>
+                            <th scope="col">Thiết bị</th>
+                            <th scope="col">Số serial</th>
+                            <th scope="col">Tình trạng</th>
+                            <th scope="col" class="is-number">Giá thuê/ngày</th>
+                            <th scope="col">Trạng thái</th>
+                            <th scope="col" class="is-actions">Thao tác</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var d in devices)
+                        {
+                            <tr>
+                                <td>
+                                    <div class="branch-table-thumb">
+                                        @if (images.TryGetValue(d.MaDongMay, out var url))
+                                        {
+                                            <img src="@url"
+                                                 alt="@d.DongMay?.TenDongMay"
+                                                 loading="lazy" />
+                                        }
+                                        else
+                                        {
+                                            <i class="bi bi-camera"></i>
+                                        }
+                                    </div>
+                                </td>
+                                <td>
+                                    <span class="branch-table-name">@d.DongMay?.TenDongMay</span>
+                                    <span class="branch-table-code">@d.MaThietBi</span>
+                                </td>
+                                <td>@d.SoSerial</td>
+                                <td>@NhanHienThi.Ma(d.TinhTrang)</td>
+                                <td class="is-number">@d.DongMay?.GiaThueNgay.ToString("N0") đ</td>
+                                <td>
+                                    <span class="device-status @StatusClass(d.TrangThai)">
+                                        @StatusLabel(d.TrangThai)
+                                    </span>
+                                </td>
+                                <td class="is-actions">
+                                    <span class="branch-table-actions">
+                                        <a asp-controller="ThietBi"
+                                           asp-action="Details"
+                                           asp-route-id="@d.MaThietBi"
+                                           class="btn btn-sm btn-outline-primary">
+                                            <i class="bi bi-eye"></i>
+                                            Xem
+                                        </a>
+                                        @if (isAdmin || d.MaCuaHang == myStore)
+                                        {
+                                            <a asp-controller="ThietBi"
+                                               asp-action="Edit"
+                                               asp-route-id="@d.MaThietBi"
+                                               class="btn btn-sm btn-outline-secondary">
+                                                <i class="bi bi-pencil-square"></i>
+                                                Sửa
+                                            </a>
+                                        }
+                                    </span>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <partial name="_PhanTrang" />
         </div>
+        }
 
         @if (!devices.Any())
         {
@@ -284,6 +327,8 @@
     <!-- TAB 2: ĐÁNH GIÁ -->
     <!-- ============================= -->
 
+    @if (canViewReviews)
+    {
     <section id="tab-reviews" class="branch-tab-content">
 
         <div class="branch-section-title">
@@ -392,8 +437,8 @@
 
             <select id="reviewStatusFilter" class="form-select">
                 <option value="">Mọi trạng thái</option>
-                <option value="DA_DUYET">Hiển thị</option>
-                <option value="TU_CHOI">Đã ẩn</option>
+                <option value="CONG_KHAI">Hiển thị</option>
+                <option value="AN">Đã ẩn</option>
             </select>
 
         </div>
@@ -401,11 +446,14 @@
         <!-- DANH SÁCH ĐÁNH GIÁ -->
         <div id="reviewList">
 
+            @{ var phanHoiChiNhanh = ViewBag.PhanHoi as Dictionary<string, RentalCamera.Services.PhanHoiDanhGia> ?? new(); }
             @foreach (var r in reviews)
             {
+                // Backend: NULL, CONG_KHAI, DA_DUYET là công khai; AN, TU_CHOI là đã ẩn
+                var dangAnDanhGia = r.TrangThaiKiemDuyet is "AN" or "TU_CHOI";
                 <div class="branch-review-item"
                      data-stars="@r.SoSao"
-                     data-status="@r.TrangThaiKiemDuyet"
+                     data-status="@(dangAnDanhGia ? "AN" : "CONG_KHAI")"
                      data-search="@($"{r.HoTen} {r.TenDongMay} {r.SoSerial} {r.NhanXet}".ToLowerInvariant())">
 
                     <div class="review-person">
@@ -448,29 +496,18 @@
                         @(string.IsNullOrWhiteSpace(r.NhanXet)
                             ? "Khách hàng chỉ đánh giá bằng số sao."
                             : r.NhanXet)
+                        @await Html.PartialAsync("_TraLoiDanhGia", (r.MaDanhGia, phanHoiChiNhanh.GetValueOrDefault(r.MaDanhGia), $"/ChiNhanh/Details/{Model.MaCuaHang}#reviews"))
                     </div>
 
                     <div class="review-state">
-
-                        @if (r.TrangThaiKiemDuyet == "DA_DUYET")
+                        @if (dangAnDanhGia)
                         {
-                            <span class="badge bg-success">
-                                Hiển thị
-                            </span>
-                        }
-                        else if (r.TrangThaiKiemDuyet == "TU_CHOI")
-                        {
-                            <span class="badge bg-warning text-dark">
-                                Đã ẩn
-                            </span>
+                            <span class="badge bg-warning text-dark">Đã ẩn</span>
                         }
                         else
                         {
-                            <span class="badge bg-secondary">
-                                @r.TrangThaiKiemDuyet
-                            </span>
+                            <span class="badge bg-success">Hiển thị</span>
                         }
-
                     </div>
 
                 </div>
@@ -489,9 +526,12 @@
         </div>
 
     </section>
+    }
 
 </div>
-<!-- POPUP SỬA CHI NHÁNH -->
+@* POPUP SỬA CHI NHÁNH: chỉ Admin *@
+@if (isAdmin)
+{
 <div class="modal fade"
      id="editBranchModal"
      tabindex="-1"
@@ -618,7 +658,7 @@
                                     class="form-select">
 
                                 <option value="@Model.TrangThai" selected>
-                                    @((Model.TrangThai ?? "").Replace("_", " "))
+                                    @(NhanHienThi.Ma(Model.TrangThai ?? ""))
                                 </option>
 
                             </select>
@@ -631,7 +671,7 @@
                         <!-- MÔ TẢ -->
                         <div class="col-12">
                             <label class="form-label fw-semibold">
-                                Mô tả
+                                Mô tả <span class="text-muted small">(không bắt buộc)</span>
                             </label>
 
                             <textarea name="MoTa"
@@ -671,6 +711,7 @@
     </div>
 
 </div>
+}
 <script>
 document.addEventListener("DOMContentLoaded", function () {
 
@@ -701,6 +742,9 @@ document.addEventListener("DOMContentLoaded", function () {
             openTab(this.dataset.tab);
         });
     });
+
+    // Nhân viên xem chi nhánh khác không có tab đánh giá
+    if (!document.getElementById("tab-reviews")) return;
 
     const initialTab = location.hash.replace("#", "");
 

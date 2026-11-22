@@ -22,14 +22,26 @@ public class HopDongPdfController : BaseController
         {
             using var client = _factory.CreateClient("RentalCameraApi");
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
-            using var response = await client.GetAsync($"api/hop-dong/{Uri.EscapeDataString(id)}");
+            var encoded = Uri.EscapeDataString(id);
+            using var response = await client.GetAsync($"api/hop-dong/{encoded}");
             if (!response.IsSuccessStatusCode)
-                return StatusCode((int)response.StatusCode, "Không lấy được hợp đồng từ API. Hãy kiểm tra mã hợp đồng và quyền truy cập.");
+                return StatusCode((int)response.StatusCode, "Không lấy được hợp đồng. Hãy kiểm tra mã hợp đồng và quyền truy cập.");
             using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
             ViewBag.ContractId = id;
+            // Nội dung khách đã xác nhận khi ký (chưa ký thì Backend trả 409) và điều khoản hiện hành để đối chiếu
+            ViewBag.NoiDungDaKy = await DocJson(client, $"api/hop-dong/{encoded}/noi-dung-da-ky");
+            ViewBag.DieuKhoanHienHanh = await DocJson(client, "api/dieu-khoan/hien-hanh");
             return View(doc.RootElement.Clone());
         }
-        catch (HttpRequestException) { return StatusCode(503, "Không kết nối được API. Hãy chạy backend trước."); }
-        catch (JsonException) { return StatusCode(502, "API trả về dữ liệu hợp đồng không hợp lệ."); }
+        catch (HttpRequestException) { return StatusCode(503, "Không kết nối được hệ thống. Vui lòng thử lại sau."); }
+        catch (JsonException) { return StatusCode(502, "Dữ liệu hợp đồng không hợp lệ. Vui lòng thử lại sau."); }
+    }
+
+    private static async Task<JsonElement?> DocJson(HttpClient client, string path)
+    {
+        using var response = await client.GetAsync(path);
+        if (!response.IsSuccessStatusCode) return null;
+        using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        return doc.RootElement.Clone();
     }
 }

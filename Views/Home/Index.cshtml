@@ -4,15 +4,15 @@
     ViewData["Title"] = "Tổng quan";
     string StatusLabel(string s) => s switch {
         "SAN_SANG" => "Sẵn sàng", "DANG_THUE" => "Đang thuê", "BAO_TRI" => "Bảo trì",
-        "DANG_GIU" => "Đang giữ", "HONG" => "Hỏng", "NGUNG_KINH_DOANH" => "Ngừng kinh doanh", _ => s.Replace("_", " ")
+        "DANG_GIU" => "Đang giữ", "HONG" => "Hỏng", "NGUNG_KINH_DOANH" => "Ngừng kinh doanh", "DU_PHONG" => "Dự phòng", _ => NhanHienThi.Ma(s)
     };
     string OrderLabel(string s) => s switch {
-        "DANG_THUE" => "Đang thuê", "DA_HOAN_THANH" or "HOAN_THANH" => "Hoàn thành",
+        "DANG_THUE" => "Đang thuê", "HOAN_THANH" => "Hoàn thành",
         "DA_HUY" => "Đã hủy", "CHO_BAN_GIAO" => "Chờ bàn giao", "CHO_HOAN_TRA" => "Chờ hoàn trả",
-        "CHO_COC" or "CHO_THANH_TOAN_COC" => "Chờ cọc", _ => s.Replace("_", " ")
+        "CHO_COC" or "CHO_THANH_TOAN_COC" => "Chờ cọc", _ => NhanHienThi.Ma(s)
     };
     string OrderClass(string s) => s switch {
-        "DANG_THUE" => "info", "DA_HOAN_THANH" or "HOAN_THANH" => "success", "DA_HUY" => "danger", _ => "warning"
+        "DANG_THUE" => "info", "HOAN_THANH" => "success", "DA_HUY" => "danger", _ => "warning"
     };
     var stateOrder = new[] { "SAN_SANG", "DANG_THUE", "BAO_TRI", "DANG_GIU", "HONG", "NGUNG_KINH_DOANH" };
     var stateColors = new Dictionary<string,string> {
@@ -53,7 +53,7 @@
                 <div class="overview-kpi-body">
                     <div class="overview-kpi-title">Tổng thiết bị</div>
                     <div class="overview-kpi-number"><span>@Model.TongThietBi</span><span>máy</span></div>
-                    <div class="overview-kpi-note">Thiết bị toàn hệ thống</div>
+                    <div class="overview-kpi-note">@(ViewBag.IsAdmin == true ? "Thiết bị toàn hệ thống" : "Thiết bị tại chi nhánh của bạn")</div>
                 </div>
                 <a asp-controller="ThietBi" asp-action="Index" class="overview-kpi-link" aria-label="Xem thiết bị"><i class="bi bi-arrow-right"></i></a>
             </article>
@@ -70,7 +70,7 @@
                 <div class="overview-kpi-icon"><i class="bi bi-calendar-check"></i></div>
                 <div class="overview-kpi-body">
                     <div class="overview-kpi-title">Hợp đồng hôm nay</div>
-                    <div class="overview-kpi-number"><span>@Model.DonHomNay</span><span>đơn</span></div>
+                    <div class="overview-kpi-number"><span>@Model.DonHomNay</span><span>hợp đồng</span></div>
                     <div class="overview-kpi-note">Hợp đồng ký trong ngày</div>
                 </div>
                 <a asp-controller="DonThue" asp-action="Index" class="overview-kpi-link" aria-label="Xem hợp đồng"><i class="bi bi-arrow-right"></i></a>
@@ -116,7 +116,7 @@
                     </div>
                 }
             </div>
-            <div class="overview-panel-foot"><i class="bi bi-info-circle"></i> Chỉ tính thanh toán thành công, không bao gồm tiền cọc.</div>
+            <div class="overview-panel-foot"><i class="bi bi-info-circle"></i> Chỉ tính tiền đã thu thực tế, gồm phần trừ vào cọc khi quyết toán; không tính tiền cọc và khoản khách còn nợ.</div>
         </section>
         <section class="overview-panel">
             <header class="overview-panel-head"><h2><i class="bi bi-pie-chart"></i> Tình trạng thiết bị</h2><a asp-controller="ThietBi" asp-action="Index">Xem chi tiết <i class="bi bi-arrow-right"></i></a></header>
@@ -148,7 +148,7 @@
 
     <div class="overview-grid overview-work">
         <section class="overview-panel">
-            <header class="overview-panel-head"><h2><i class="bi bi-receipt"></i> Đơn thuê gần đây</h2><a asp-controller="DonThue" asp-action="Index">Xem tất cả <i class="bi bi-arrow-right"></i></a></header>
+            <header class="overview-panel-head"><h2><i class="bi bi-receipt"></i> Hợp đồng gần đây</h2><a asp-controller="DonThue" asp-action="Index">Xem tất cả <i class="bi bi-arrow-right"></i></a></header>
             @if (!Model.DonGanDay.Any()) {
                 <div class="overview-empty">Chưa có hợp đồng nào.</div>
             } else {
@@ -173,10 +173,10 @@
             }
         </section>
         <section class="overview-panel">
-            <header class="overview-panel-head"><h2><i class="bi bi-clipboard-check"></i> Công việc cần xử lý</h2><a asp-controller="DonThue" asp-action="Index">Xem đơn thuê <i class="bi bi-arrow-right"></i></a></header>
+            <header class="overview-panel-head"><h2><i class="bi bi-clipboard-check"></i> Công việc cần xử lý</h2><a asp-controller="DonThue" asp-action="Index">Xem hợp đồng <i class="bi bi-arrow-right"></i></a></header>
             <div class="overview-task-list">
-                @foreach (var task in new[] { (Key: "coc", Label: "Chờ xác nhận tiền cọc", Icon: "bi-wallet2"), (Key: "phanbo", Label: "Chờ phân bổ thiết bị", Icon: "bi-box-seam"), (Key: "bangiao", Label: "Chờ bàn giao thiết bị", Icon: "bi-camera"), (Key: "quahan", Label: "Hợp đồng quá hạn trả", Icon: "bi-clock-history") }) {
-                    <a asp-controller="DonThue" asp-action="Index" class="overview-task">
+                @foreach (var task in new[] { (Key: "coc", Label: "Chờ khách ký hợp đồng", Icon: "bi-pen", Link: Url.Action("Index", "DonThue", new { trangThai = "CHO_KY" })), (Key: "phanbo", Label: "Đã ký, chờ phân bổ máy", Icon: "bi-box-seam", Link: Url.Action("Index", "DonThue", new { trangThai = "DA_KY" })), (Key: "bangiao", Label: "Chờ bàn giao thiết bị", Icon: "bi-camera", Link: Url.Action("Index", "DonThue", new { trangThai = "CHO_BAN_GIAO" })), (Key: "quahan", Label: "Hợp đồng quá hạn trả", Icon: "bi-clock-history", Link: Url.Action("Index", "DonThue", new { quaHan = true })) }) {
+                    <a href="@task.Link" class="overview-task">
                         <span class="overview-task-icon"><i class="bi @task.Icon"></i></span>
                         <span>@task.Label</span>
                         <strong>@Model.ViecCanXuLy.GetValueOrDefault(task.Key)</strong>
@@ -184,7 +184,7 @@
                     </a>
                 }
             </div>
-            <div class="overview-panel-foot">Số lượng dựa trên trạng thái hợp đồng trong hệ thống.</div>
+            <div class="overview-panel-foot">@(ViewBag.IsAdmin == true ? "Số lượng dựa trên trạng thái hợp đồng trong hệ thống." : "Số lượng dựa trên trạng thái hợp đồng tại chi nhánh của bạn.")</div>
         </section>
     </div>
 

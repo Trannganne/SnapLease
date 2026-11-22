@@ -233,6 +233,23 @@
     border-radius: 30px;
     font-size: 12px;
     font-weight: 600;
+    white-space: nowrap;
+}
+
+/* Cột trạng thái và thao tác không xuống dòng; bảng tự cuộn ngang khi màn hình hẹp */
+.maintenance-table td:nth-child(2),
+.maintenance-table td:nth-child(4) {
+    white-space: nowrap;
+}
+
+.maintenance-table .maintenance-actions {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 8px;
+}
+
+.maintenance-table .maintenance-actions .btn {
+    white-space: nowrap;
 }
 
 .badge-repair {

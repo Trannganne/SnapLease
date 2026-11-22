@@ -1,4 +1,4 @@
-@model RentalCamera.Models.NhanVien
+﻿@model RentalCamera.Models.NhanVien
 @using RentalCamera.Models
 
 @{
@@ -425,22 +425,7 @@
 </style>
 
 <div class="employee-detail-page">
-
-    @if (TempData["Ok"] != null)
-    {
-        <div class="alert alert-success">
-            <i class="bi bi-check-circle me-2"></i>
-            @TempData["Ok"]
-        </div>
-    }
-
-    @if (TempData["Error"] != null)
-    {
-        <div class="alert alert-danger">
-            <i class="bi bi-exclamation-triangle me-2"></i>
-            @TempData["Error"]
-        </div>
-    }
+    @* Thông báo kết quả do _Layout hiện thành hộp thoại giữa màn hình *@
 
     <!-- HỒ SƠ NHÂN VIÊN -->
     <div class="ed-card ed-profile">
@@ -462,7 +447,7 @@
                     </span>
 
                     <span class="ed-status @(isActive ? "" : "inactive")">
-                        @(isActive ? "HOẠT ĐỘNG" : Model.TrangThai.Replace("_", " "))
+                        @(isActive ? "HOẠT ĐỘNG" : NhanHienThi.Ma(Model.TrangThai))
                     </span>
 
                 </div>
@@ -584,7 +569,7 @@
                     <span class="ed-info-label">Trạng thái</span>
                     <span class="ed-info-value">
                         <span class="ed-status @(isActive ? "" : "inactive")">
-                            @Model.TrangThai.Replace("_", " ")
+                            @NhanHienThi.Ma(Model.TrangThai)
                         </span>
                     </span>
                 </div>
@@ -640,7 +625,7 @@
                             "CHO_HOAN_TRA" => "CHỜ HOÀN TRẢ",
                             "HOAN_THANH" => "HOÀN THÀNH",
                             "DA_HUY" => "ĐÃ HỦY",
-                            _ => contract.TrangThai.Replace("_", " ")
+                            _ => NhanHienThi.Ma(contract.TrangThai)
                         };
 
                         <tr>
@@ -891,7 +876,7 @@
                                         Hoạt động
                                     </option>
 
-                                    <option value="NGUNG_HOAT_DONG">
+                                    <option value="NGHI_VIEC">
                                         Ngừng hoạt động
                                     </option>
                                 }
@@ -901,7 +886,7 @@
                                         Hoạt động
                                     </option>
 
-                                    <option value="NGUNG_HOAT_DONG" selected>
+                                    <option value="NGHI_VIEC" selected>
                                         Ngừng hoạt động
                                     </option>
                                 }

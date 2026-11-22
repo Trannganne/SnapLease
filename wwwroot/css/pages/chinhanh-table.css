@@ -1,0 +1,109 @@
+/* Bảng danh sách chi nhánh và thiết bị trong chi nhánh */
+.branch-table-card {
+    background: #fff;
+    border: 1px solid #e6eef8;
+    border-radius: 16px;
+    overflow: hidden;
+    box-shadow: 0 8px 24px rgba(15, 53, 102, .06);
+}
+
+.branch-table-scroll {
+    overflow-x: auto;
+}
+
+.branch-table {
+    width: 100%;
+    min-width: 760px;
+    margin: 0;
+    border-collapse: collapse;
+    color: #17324f;
+    font-size: 14px;
+}
+
+.branch-table thead th {
+    padding: 13px 16px;
+    background: #f4f8fd;
+    border-bottom: 1px solid #e6eef8;
+    color: #5b7391;
+    font-size: 12px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.branch-table tbody td {
+    padding: 13px 16px;
+    border-bottom: 1px solid #edf3fb;
+    vertical-align: middle;
+}
+
+.branch-table tbody tr:last-child td {
+    border-bottom: 0;
+}
+
+.branch-table tbody tr:hover {
+    background: #f8fbff;
+}
+
+.branch-table .is-number {
+    text-align: right;
+    white-space: nowrap;
+}
+
+/* Giữ cột thao tác luôn nhìn thấy khi bảng phải cuộn ngang */
+.branch-table .is-actions {
+    position: sticky;
+    right: 0;
+    text-align: right;
+    white-space: nowrap;
+    background: #fff;
+    box-shadow: -8px 0 12px -10px rgba(15, 53, 102, .25);
+}
+
+.branch-table thead .is-actions {
+    background: #f4f8fd;
+}
+
+.branch-table tbody tr:hover .is-actions {
+    background: #f8fbff;
+}
+
+.branch-table .branch-status,
+.branch-table .device-status {
+    white-space: nowrap;
+}
+
+.branch-table-name {
+    display: block;
+    color: #0f2a47;
+    font-weight: 700;
+}
+
+.branch-table-code {
+    display: block;
+    margin-top: 2px;
+    color: #7288a3;
+    font-size: 12px;
+}
+
+.branch-table-thumb {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 52px;
+    height: 52px;
+    overflow: hidden;
+    border-radius: 10px;
+    background: #f1f6fc;
+    color: #7288a3;
+}
+
+.branch-table-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+}
+
+.branch-table-actions {
+    display: inline-flex;
+    gap: 6px;
+}

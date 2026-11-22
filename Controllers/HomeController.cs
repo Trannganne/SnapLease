@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using RentalCamera.Data;
+using RentalCamera.Services;
 using RentalCamera.ViewModels;
 
 namespace RentalCamera.Controllers;
@@ -27,25 +28,33 @@ var reportYear = nam.HasValue
 var start = new DateTime(now.Year, now.Month, 1);
 var end = start.AddMonths(1);
 
+        // PHÂN QUYỀN: nhân viên chỉ thấy số liệu chi nhánh của mình
+        var store = MaCuaHangNhanVien;
+        var thietBi = IsAdmin ? _db.ThietBi : _db.ThietBi.Where(x => x.MaCuaHang == store);
+        var hopDong = IsAdmin ? _db.HopDong : _db.HopDong.Where(x => x.MaCuaHang == store);
+        var thanhToan = IsAdmin ? _db.ThanhToan
+            : _db.ThanhToan.Where(t => _db.HopDong.Any(h => h.MaHopDong == t.MaHopDong && h.MaCuaHang == store));
+        var chiTietHopDong = IsAdmin ? _db.ChiTietHopDong
+            : _db.ChiTietHopDong.Where(c => _db.HopDong.Any(h => h.MaHopDong == c.MaHopDong && h.MaCuaHang == store));
+
+        var doanhThu = await DoanhThuService.LayAsync(_db, IsAdmin ? null : store);
+
         var vm = new DashboardVM
         {
             NamBaoCao = reportYear,
-            DangThue = await _db.ThietBi.CountAsync(x => x.TrangThai == "DANG_THUE"),
-            TongThietBi = await _db.ThietBi.CountAsync(),
-            DonHomNay = await _db.HopDong.CountAsync(x => x.NgayKy >= now.Date && x.NgayKy < now.Date.AddDays(1)),
-            DoanhThuThang = await _db.ThanhToan
-                .Where(x => x.TrangThai == "THANH_CONG" && x.ThoiGian >= start && x.ThoiGian < end &&
-                            new[] { "TIEN_THUE", "PHI_GIA_HAN", "PHI_PHAT" }.Contains(x.LoaiThanhToan))
-                .SumAsync(x => (decimal?)x.SoTien) ?? 0
+            DangThue = await thietBi.CountAsync(x => x.TrangThai == "DANG_THUE"),
+            TongThietBi = await thietBi.CountAsync(x => x.TrangThai != "DU_PHONG"),
+            DonHomNay = await hopDong.CountAsync(x => x.NgayKy >= now.Date && x.NgayKy < now.Date.AddDays(1)),
+            DoanhThuThang = doanhThu.Where(x => x.ThoiGian >= start && x.ThoiGian < end).Sum(x => x.SoTien)
         };
 
-        vm.TrangThai = await _db.ThietBi
+        vm.TrangThai = await thietBi
             .GroupBy(x => x.TrangThai)
             .ToDictionaryAsync(g => g.Key, g => g.Count());
 
         var popularRows = await (
-            from ct in _db.ChiTietHopDong
-            join tb in _db.ThietBi on ct.MaThietBi equals tb.MaThietBi
+            from ct in chiTietHopDong
+            join tb in thietBi on ct.MaThietBi equals tb.MaThietBi
             join dm in _db.DongMay on tb.MaDongMay equals dm.MaDongMay
             group ct by dm.TenDongMay into g
             orderby g.Count() descending
@@ -53,46 +62,41 @@ var end = start.AddMonths(1);
         ).Take(5).ToListAsync();
         vm.PhoBien = popularRows.Select(x => (x.Ten, x.Luot)).ToList();
 
-        vm.LichHomNay = await _db.HopDong
+        vm.LichHomNay = await hopDong
             .Include(x => x.KhachThue)
             .Where(x => x.TrangThai != "DA_HUY" && x.ThoiGianBanGiao.Date == now.Date)
             .OrderBy(x => x.ThoiGianBanGiao)
             .Take(5)
             .ToListAsync();
 
-        vm.DonGanDay = await _db.HopDong.AsNoTracking().Include(x => x.KhachThue)
+        vm.DonGanDay = await hopDong.AsNoTracking().Include(x => x.KhachThue)
             .OrderByDescending(x => x.NgayKy).Take(5).ToListAsync();
-        vm.LichSapToi = await _db.HopDong.AsNoTracking().Include(x => x.KhachThue)
-            .Where(x => x.TrangThai != "DA_HUY" && x.TrangThai != "DA_HOAN_THANH" &&
+        vm.LichSapToi = await hopDong.AsNoTracking().Include(x => x.KhachThue)
+            .Where(x => x.TrangThai != "DA_HUY" && x.TrangThai != "HOAN_THANH" &&
                    (x.ThoiGianBanGiao >= now || x.ThoiGianTraDuKien >= now))
             .OrderBy(x => x.ThoiGianBanGiao >= now ? x.ThoiGianBanGiao : x.ThoiGianTraDuKien)
             .Take(5).ToListAsync();
-        var contractStates = await _db.HopDong.AsNoTracking()
+        var contractStates = await hopDong.AsNoTracking()
             .GroupBy(x => x.TrangThai).Select(g => new { Status = g.Key, Count = g.Count() }).ToListAsync();
         var statusCounts = contractStates.ToDictionary(x => x.Status, x => x.Count);
         int CountStatus(params string[] codes) => codes.Sum(code => statusCounts.GetValueOrDefault(code));
-        vm.ViecCanXuLy["coc"] = CountStatus("CHO_THANH_TOAN_COC", "CHO_COC");
-        vm.ViecCanXuLy["phanbo"] = CountStatus("CHO_PHAN_BO", "CHO_PHAN_BO_THIET_BI");
+        vm.ViecCanXuLy["coc"] = CountStatus("CHO_KY");
+        vm.ViecCanXuLy["phanbo"] = CountStatus("DA_KY"); // đã ký, chờ phân bổ máy (API PUT /thiet-bi yêu cầu DA_KY)
         vm.ViecCanXuLy["bangiao"] = CountStatus("CHO_BAN_GIAO");
-        vm.ViecCanXuLy["quahan"] = await _db.HopDong.AsNoTracking()
+        vm.ViecCanXuLy["quahan"] = await hopDong.AsNoTracking()
             .CountAsync(x => x.TrangThai == "DANG_THUE" && x.ThoiGianTraDuKien < now);
-        var yearStart = new DateTime(reportYear, 1, 1);
-        var yearEnd = yearStart.AddYears(1);
-        var revenues = await _db.ThanhToan.AsNoTracking()
-            .Where(x => x.TrangThai == "THANH_CONG" && x.ThoiGian >= yearStart && x.ThoiGian < yearEnd &&
-                new[] { "TIEN_THUE", "PHI_GIA_HAN", "PHI_PHAT" }.Contains(x.LoaiThanhToan))
-            .GroupBy(x => x.ThoiGian!.Value.Month)
-            .Select(g => new { Month = g.Key, Amount = g.Sum(x => x.SoTien) }).ToListAsync();
-        var monthly = revenues.ToDictionary(x => x.Month, x => x.Amount);
+        var monthly = doanhThu.Where(x => x.ThoiGian.Year == reportYear)
+            .GroupBy(x => x.ThoiGian.Month)
+            .ToDictionary(g => g.Key, g => g.Sum(x => x.SoTien));
         vm.DoanhThuTheoThang = Enumerable.Range(1, 12)
             .Select(month => monthly.GetValueOrDefault(month)).ToList();
-        var cashFlows=await _db.ThanhToan.AsNoTracking()
-          .Where(x=>x.TrangThai=="THANH_CONG" && (x.LoaiThanhToan=="TIEN_COC" || x.LoaiThanhToan=="HOAN_COC"))
+        var cashFlows=await thanhToan.AsNoTracking()
+          .Where(x=>((x.LoaiThanhToan=="TIEN_COC" && x.TrangThai=="THANH_CONG") || (x.LoaiThanhToan=="HOAN_COC" && x.TrangThai=="DA_HOAN")))
           .GroupBy(x=>new {x.MaHopDong,x.LoaiThanhToan})
           .Select(g=>new {g.Key.MaHopDong,g.Key.LoaiThanhToan,Total=g.Sum(x=>x.SoTien)}).ToListAsync();
         ViewBag.TienCocDangGiu=cashFlows.GroupBy(x=>x.MaHopDong)
           .Sum(g=>Math.Max(0,g.Where(x=>x.LoaiThanhToan=="TIEN_COC").Sum(x=>x.Total)-g.Where(x=>x.LoaiThanhToan=="HOAN_COC").Sum(x=>x.Total)));
-        ViewBag.TienCocGhiChu="Tổng cọc thành công trừ giao dịch HOAN_COC thành công (theo mã loại thanh toán trong DB).";
+        ViewBag.TienCocGhiChu="Tiền cọc đã nhận trừ tiền cọc đã hoàn (DA_HOAN).";
         return View(vm);
     }
 }

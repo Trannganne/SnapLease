@@ -34,11 +34,11 @@
       if (clear) clear.hidden = query.length === 0;
       if (!query) { hideSearch(); return; }
       results.replaceChildren();
-      const heading = document.createElement('div'); heading.className = 'sl-search-message'; heading.textContent = 'Lối tắt đến trang quản lý (chưa phải kết quả tìm kiếm API)'; results.append(heading);
+      const heading = document.createElement('div'); heading.className = 'sl-search-message'; heading.textContent = 'Lối tắt đến trang quản lý'; results.append(heading);
       const links = [
-        { title: 'Quản lý thiết bị', url: '/ThietBi?search=' + encodeURIComponent(query), detail: 'Mở trang thiết bị để tìm kiếm' },
-        { title: 'Quản lý đơn thuê', url: '/DonThue?search=' + encodeURIComponent(query), detail: 'Mở trang đơn thuê để tìm kiếm' },
-        { title: 'Quản lý khách hàng', url: '/KhachHang?search=' + encodeURIComponent(query), detail: 'Mở trang khách hàng để tìm kiếm' }
+        { title: 'Quản lý thiết bị', url: '/ThietBi?q=' + encodeURIComponent(query), detail: 'Mở trang thiết bị để tìm kiếm' },
+        { title: 'Quản lý hợp đồng', url: '/DonThue?maHopDong=' + encodeURIComponent(query), detail: 'Mở trang hợp đồng để tìm kiếm' },
+        { title: 'Quản lý khách hàng', url: '/KhachHang?q=' + encodeURIComponent(query), detail: 'Mở trang khách hàng để tìm kiếm' }
       ];
       links.forEach(item => { const a = document.createElement('a'); a.href = item.url; a.setAttribute('role', 'option'); a.textContent = item.title; const small = document.createElement('small'); small.textContent = item.detail; a.append(small); results.append(a); });
       results.hidden = false; input.setAttribute('aria-expanded', 'true');

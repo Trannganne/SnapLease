@@ -1,4 +1,4 @@
-@model RentalCamera.Models.KhachThue
+﻿@model RentalCamera.Models.KhachThue
 @using RentalCamera.Models
 
 @{
@@ -6,6 +6,24 @@
 
     var contracts = ViewBag.Contracts as IEnumerable<HopDong>
                     ?? Enumerable.Empty<HopDong>();
+
+    var giayTo = ViewBag.GiayTo as List<GiayToTuyThan> ?? new List<GiayToTuyThan>();
+
+    string TenGiayTo(string loai) => loai switch
+    {
+        "CCCD" => "Căn cước công dân",
+        "HO_CHIEU" => "Hộ chiếu",
+        "GPLX" => "Giấy phép lái xe",
+        _ => loai
+    };
+
+    (string Text, string Css) TrangThaiGiayTo(string trangThai) => trangThai switch
+    {
+        "CHO_XAC_MINH" => ("Chờ duyệt", "text-bg-warning"),
+        "HOP_LE" => ("Đã duyệt", "text-bg-success"),
+        "TU_CHOI" => ("Đã từ chối", "text-bg-danger"),
+        _ => (trangThai, "text-bg-secondary")
+    };
 }
 
 <div class="customer-detail-page">
@@ -32,6 +50,8 @@
     </div>
 
     <div class="customer-detail-grid">
+
+        <div class="customer-detail-side">
 
         <!-- THÔNG TIN KHÁCH HÀNG -->
         <div class="customer-profile-card">
@@ -100,8 +120,218 @@
 
                 </div>
 
+                <div class="customer-info-row">
+
+                    <span>
+                        <i class="bi bi-calendar"></i>
+                        Ngày sinh
+                    </span>
+
+                    <strong>@Model.NgaySinh?.ToString("dd/MM/yyyy")</strong>
+
+                </div>
+
+                <div class="customer-info-row">
+
+                    <span>
+                        <i class="bi bi-person"></i>
+                        Giới tính
+                    </span>
+
+                    <strong>@Model.GioiTinh</strong>
+
+                </div>
+
+                <div class="customer-info-row">
+
+                    <span>
+                        <i class="bi bi-flag"></i>
+                        Quốc tịch
+                    </span>
+
+                    <strong>@Model.QuocTich</strong>
+
+                </div>
+
+                <div class="customer-info-row">
+
+                    <span>
+                        <i class="bi bi-calendar-check"></i>
+                        Ngày cấp, nơi cấp
+                    </span>
+
+                    <strong>@Model.NgayCap?.ToString("dd/MM/yyyy") @Model.NoiCap</strong>
+
+                </div>
+
+                <div class="customer-info-row">
+
+                    <span>
+                        <i class="bi bi-check2-circle"></i>
+                        Khách xác nhận thông tin
+                    </span>
+
+                    <strong>@(Model.DaXacNhanThongTin ? "Đã xác nhận" : "Chưa xác nhận")</strong>
+
+                </div>
+
             </div>
 
+        </div>
+
+            <!-- TÀI KHOẢN ĐĂNG NHẬP: khóa / mở (chỉ Admin thao tác) -->
+            @{
+                var trangThaiTk = ViewBag.TrangThaiTaiKhoan as string;
+                var biKhoa = trangThaiTk == "TAM_KHOA";
+                var lichSuKhoa = ViewBag.LichSuKhoa as List<RentalCamera.Controllers.KhachHangController.LichSuKhoaTaiKhoan>;
+                var laAdmin = string.Equals(Context.Session.GetString("Role"), "ADMIN", StringComparison.OrdinalIgnoreCase);
+            }
+            <section class="customer-history-card" id="tai-khoan">
+                <div class="customer-card-header">
+                    <h3><i class="bi bi-shield-lock"></i> TÀI KHOẢN ĐĂNG NHẬP</h3>
+                    <span class="badge @(biKhoa ? "text-bg-danger" : "text-bg-success")">@(biKhoa ? "Đã khóa" : trangThaiTk == null ? "Không rõ" : "Đang hoạt động")</span>
+                </div>
+                <p class="small text-muted">
+                    Tài khoản bị khóa thì khách bị đăng xuất khỏi ứng dụng và không đăng nhập được cho đến khi quản trị viên mở lại.
+                </p>
+                @if (laAdmin && trangThaiTk != null)
+                {
+                    <form asp-action="DoiTrangThaiTaiKhoan" asp-route-id="@Model.MaKhachThue" method="post" class="d-flex flex-wrap gap-2 align-items-end">
+                        @Html.AntiForgeryToken()
+                        <input type="hidden" name="trangThai" value="@(biKhoa ? "HOAT_DONG" : "TAM_KHOA")" />
+                        <div class="flex-grow-1">
+                            <label class="form-label" for="ly-do-khoa">@(biKhoa ? "Lý do mở khóa" : "Lý do khóa") @if (!biKhoa){<span class="text-danger">*</span>}</label>
+                            <select id="ly-do-khoa" name="lyDo" class="form-select" required="@(!biKhoa)">
+                                <option value="">-- Chọn lý do --</option>
+                                @if (biKhoa)
+                                {
+                                    <option>Khách đã hoàn tất các khoản còn nợ</option>
+                                    <option>Đã xác minh lại thông tin khách hàng</option>
+                                    <option>Khóa nhầm</option>
+                                    <option>Theo yêu cầu của khách hàng</option>
+                                }
+                                else
+                                {
+                                    <option>Vi phạm điều khoản thuê</option>
+                                    <option>Nhiều lần không đến nhận thiết bị</option>
+                                    <option>Còn khoản phí hoặc bồi thường chưa thanh toán</option>
+                                    <option>Nghi ngờ gian lận thông tin</option>
+                                    <option>Theo yêu cầu của khách hàng</option>
+                                }
+                            </select>
+                        </div>
+                        <button type="submit" class="btn @(biKhoa ? "btn-success" : "btn-outline-danger")"
+                                onclick="return slXacNhanNut(this, '@(biKhoa ? "Mở khóa tài khoản khách hàng này?" : "Khóa tài khoản khách hàng này?")')">
+                            <i class="bi @(biKhoa ? "bi-unlock" : "bi-lock")"></i> @(biKhoa ? "Mở khóa" : "Khóa tài khoản")
+                        </button>
+                    </form>
+                    @if (lichSuKhoa is { Count: > 0 })
+                    {
+                        <div class="mt-3 small">
+                            <strong>Lịch sử khóa/mở</strong>
+                            <ul class="mb-0 ps-3">
+                                @foreach (var ls in lichSuKhoa.Take(10))
+                                {
+                                    <li>
+                                        @RentalCamera.Services.GiamGiaDongMay.GioVietNam(ls.ThoiGian).ToString("dd/MM/yyyy HH:mm") –
+                                        @(ls.TrangThaiMoi == "TAM_KHOA" ? "Khóa" : "Mở khóa")
+                                        @(string.IsNullOrWhiteSpace(ls.LyDo) ? "" : ": " + ls.LyDo)
+                                    </li>
+                                }
+                            </ul>
+                        </div>
+                    }
+                }
+            </section>
+
+            <!-- GIẤY TỜ VÀ XÁC THỰC -->
+            <section class="customer-history-card customer-identity-card" id="xac-thuc">
+
+                <div class="customer-card-header">
+
+                    <h3>
+                        <i class="bi bi-person-vcard"></i>
+                        GIẤY TỜ VÀ XÁC THỰC
+                    </h3>
+
+                    <span>@giayTo.Count giấy tờ</span>
+
+                </div>
+
+                @if (!giayTo.Any())
+                {
+                    <p class="text-muted mb-0">Khách chưa tải giấy tờ lên.</p>
+                }
+
+                @foreach (var g in giayTo)
+                {
+                    var nhan = TrangThaiGiayTo(g.TrangThaiXacMinh);
+
+                    <article class="customer-identity-doc">
+
+                        <div class="customer-identity-head">
+                            <div>
+                                <strong>@TenGiayTo(g.LoaiGiayTo): @g.SoGiayTo</strong>
+                                <small class="d-block text-muted">Tải lên lúc @g.NgayTaiLen.ToString("dd/MM/yyyy HH:mm")</small>
+                            </div>
+                            <span class="badge @nhan.Css">@nhan.Text</span>
+                        </div>
+
+                        <div class="customer-identity-images">
+                            <figure>
+                                <a asp-action="AnhGiayTo" asp-route-id="@g.MaGiayTo" target="_blank" rel="noopener">
+                                    <img src="@Url.Action("AnhGiayTo", new { id = g.MaGiayTo })" alt="Mặt trước @TenGiayTo(g.LoaiGiayTo)" loading="lazy" data-no-fallback="true" data-identity-image />
+                                </a>
+                                <figcaption>Mặt trước</figcaption>
+                            </figure>
+                            @if (!string.IsNullOrWhiteSpace(g.MatSauUrl))
+                            {
+                                <figure>
+                                    <a asp-action="AnhGiayTo" asp-route-id="@g.MaGiayTo" asp-route-matSau="true" target="_blank" rel="noopener">
+                                        <img src="@Url.Action("AnhGiayTo", new { id = g.MaGiayTo, matSau = true })" alt="Mặt sau @TenGiayTo(g.LoaiGiayTo)" loading="lazy" data-no-fallback="true" data-identity-image />
+                                    </a>
+                                    <figcaption>Mặt sau</figcaption>
+                                </figure>
+                            }
+                        </div>
+
+                        @if (!string.IsNullOrWhiteSpace(g.GhiChu))
+                        {
+                            <p class="small mb-2">Ghi chú: @g.GhiChu</p>
+                        }
+
+                        @if (g.TrangThaiXacMinh == "CHO_XAC_MINH")
+                        {
+                            <form asp-action="XacMinhGiayTo" method="post" class="customer-identity-actions">
+                                @Html.AntiForgeryToken()
+                                <input type="hidden" name="id" value="@g.MaGiayTo" />
+                                <div class="flex-grow-1">
+                                    <label class="form-label" for="ghi-chu-@g.MaGiayTo">Lý do từ chối (bắt buộc khi từ chối)</label>
+                                    <select class="form-select" id="ghi-chu-@g.MaGiayTo" name="ghiChu">
+                                        <option value="">-- Chọn lý do --</option>
+                                        <option>Ảnh giấy tờ mờ, không đọc được thông tin</option>
+                                        <option>Ảnh thiếu mặt trước hoặc mặt sau</option>
+                                        <option>Ảnh bị cắt góc hoặc che mất thông tin</option>
+                                        <option>Thông tin trên giấy tờ không khớp với hồ sơ</option>
+                                        <option>Giấy tờ đã hết hạn</option>
+                                        <option>Giấy tờ không hợp lệ</option>
+                                    </select>
+                                </div>
+                                <button type="submit" name="ketQua" value="HOP_LE" class="btn btn-success"
+                                        onclick="return slXacNhanNut(this, 'Duyệt giấy tờ này? Số giấy tờ sẽ được ghi vào hồ sơ khách.')">
+                                    <i class="bi bi-check-circle"></i> Duyệt
+                                </button>
+                                <button type="submit" name="ketQua" value="TU_CHOI" class="btn btn-outline-danger"
+                                        onclick="var s=document.getElementById('ghi-chu-@g.MaGiayTo'); if(!s.value){alert('Vui lòng chọn lý do từ chối.'); s.focus(); return false;} return slXacNhanNut(this, 'Từ chối giấy tờ này?', {danger:true})">
+                                    <i class="bi bi-x-circle"></i> Từ chối
+                                </button>
+                            </form>
+                        }
+
+                    </article>
+                }
+
+            </section>
         </div>
 
         <!-- LỊCH SỬ HỢP ĐỒNG -->
@@ -162,7 +392,7 @@
 
                                 <td>
                                     <span class="customer-status">
-                                        @contract.TrangThai.Replace("_", " ")
+                                        @NhanHienThi.Ma(contract.TrangThai)
                                     </span>
                                 </td>
 
@@ -204,3 +434,19 @@
     </div>
 
 </div>
+
+@section Scripts {
+<script>
+// Không lấy được ảnh từ API (không có quyền hoặc tệp không còn) thì báo rõ thay vì để ảnh vỡ
+document.querySelectorAll('[data-identity-image]').forEach(function (image) {
+    function report() {
+        const note = document.createElement('div');
+        note.className = 'customer-identity-missing';
+        note.textContent = 'Không lấy được ảnh từ hệ thống';
+        image.closest('a').replaceWith(note);
+    }
+    if (image.complete && image.naturalWidth === 0) report();
+    else image.addEventListener('error', report);
+});
+</script>
+}

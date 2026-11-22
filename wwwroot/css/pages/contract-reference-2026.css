@@ -1,0 +1,32 @@
+/* SnapLease contract flow - visual layer, no changes to backend/API */
+.sl-orders-page,.contract-page{font-family:Roboto,Arial,sans-serif}
+.sl-orders-page-heading{background:linear-gradient(115deg,#073a85,#075ce1 72%,#138af3)!important;color:white!important;border-radius:16px!important;padding:25px 28px!important;box-shadow:0 12px 28px rgba(8,62,139,.18)}
+.sl-orders-page-heading h2,.sl-orders-page-heading p,.sl-orders-page-heading i{color:white!important}
+.sl-orders-unified-filter,.sl-orders-list-panel{background:#fff;border:1px solid #e5ecf7;border-radius:15px;box-shadow:0 6px 22px rgba(15,47,94,.06);padding:19px;margin-bottom:15px}
+.sl-contract-quicktabs{display:flex;flex-wrap:wrap;gap:9px;margin:18px 0 5px}
+.sl-contract-quicktab{border:1px solid #dbe6f7;background:#f4f7fd;color:#27426b;border-radius:999px;padding:9px 14px;font-size:12px;font-weight:700;transition:.18s ease}
+.sl-contract-quicktab span{display:inline-block;background:#e1eafa;color:#0c54bd;border-radius:999px;padding:2px 7px;margin-left:5px}
+.sl-contract-quicktab.active,.sl-contract-quicktab:hover{background:#075deb;color:#fff;border-color:#075deb;box-shadow:0 5px 14px rgba(7,93,235,.2)}
+.sl-contract-quicktab.active span,.sl-contract-quicktab:hover span{background:rgba(255,255,255,.2);color:#fff}
+.sl-contract-filter-hint{font-size:11px;color:#6c7f9c;margin:5px 0 14px}
+.sl-orders-table thead th{background:#eef4ff;color:#173b7a;border-bottom:0;font-size:12px;padding:14px 12px}
+.sl-orders-table tbody td{border-bottom:1px solid #edf1f8;padding:13px 12px}
+.sl-orders-table tbody tr:hover{background:#f7faff}
+.sl-contract-data-row[hidden]{display:none!important}
+.contract-page .contract-heading{background:linear-gradient(110deg,#09397f,#0a62e7);border-radius:16px;padding:22px 24px;margin-bottom:17px;color:#fff}
+.contract-page .contract-heading h1,.contract-page .contract-heading p{color:#fff}
+.contract-page .contract-heading .btn-outline-primary{background:#fff;color:#1555bf;border-color:#fff}
+.contract-page .contract-heading .contract-status{background:#fff3db;color:#965800;border-radius:999px}
+.contract-page .contract-steps{border-radius:15px;box-shadow:0 5px 20px rgba(25,67,125,.06);padding:20px}
+.contract-page .contract-step{position:relative}
+.contract-page .contract-step-number{border:2px solid #c9d8f0;background:#fff;color:#6882a7}
+.contract-page .contract-step.completed .contract-step-number{background:#e8f1ff;color:#075deb;border-color:#075deb}
+.contract-page .contract-step.current .contract-step-number{background:#075deb;color:white;border-color:#075deb;box-shadow:0 0 0 4px #e4efff}
+.contract-page .contract-card,.contract-page .contract-inner,.contract-page .contract-tab-content{border:1px solid #e3ebf7;border-radius:14px;box-shadow:0 5px 18px rgba(16,54,108,.05);background:white}
+.contract-page .contract-tabs{gap:6px;margin-bottom:10px}
+.contract-page .contract-tab{border:1px solid #dce7f8;border-radius:10px;background:#f4f7fe}
+.contract-page .contract-tab.active{background:#075deb;color:#fff;box-shadow:none;border-color:#075deb}
+.contract-page .contract-section-head h2{color:#113a7b}
+.contract-page .contract-drop{background:#f7faff;border-color:#8cb7f6}
+.contract-page .btn-primary{background:#075deb;border-color:#075deb}
+@media(max-width:700px){.sl-orders-page-heading{padding:18px!important}.sl-orders-unified-filter,.sl-orders-list-panel{padding:12px}.sl-contract-quicktabs{flex-wrap:nowrap;overflow-x:auto;padding-bottom:8px}.sl-contract-quicktab{white-space:nowrap}.contract-page .contract-heading{padding:17px}}

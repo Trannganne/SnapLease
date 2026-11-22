@@ -1,4 +1,4 @@
-@model List<RentalCamera.Models.ThietBi>
+﻿@model List<RentalCamera.Models.ThietBi>
 @using RentalCamera.Models
 
 @{
@@ -16,6 +16,7 @@
         "BAO_TRI" => "Đang bảo trì",
         "HONG" => "Hỏng",
         "SAN_SANG" => "Sẵn sàng",
+        "DU_PHONG" => "Dự phòng",
         "NGUNG_KINH_DOANH" => "Ngừng sử dụng",
         "DANG_THUE" => "Đang thuê",
         "DANG_GIU" => "Đang giữ",
@@ -83,6 +84,32 @@
 
     </div>
 
+    <!-- MÁY ĐỦ SỐ LẦN CHO THUÊ NHƯNG CHƯA BẢO TRÌ -->
+    @{
+        var denHan = ViewBag.DenHan as List<ThietBi> ?? new List<ThietBi>();
+        var soLanThue = ViewBag.SoLanThue as Dictionary<string, int> ?? new Dictionary<string, int>();
+    }
+    @if (denHan.Any())
+    {
+        <div class="alert alert-warning">
+            <strong><i class="bi bi-exclamation-triangle"></i> @denHan.Count thiết bị đã đủ @BaoTriDinhKy.SoLanThueToiDa lần cho thuê, không phân bổ được cho đến khi bảo trì:</strong>
+            <ul class="mb-0 mt-2 ps-3">
+                @foreach (var may in denHan)
+                {
+                    <li class="mb-2">
+                        <form asp-action="SetStatus" method="post" class="d-flex flex-wrap align-items-center gap-2">
+                            @Html.AntiForgeryToken()
+                            <input type="hidden" name="id" value="@may.MaThietBi" />
+                            <input type="hidden" name="tinhTrang" value="@BaoTriDinhKy.TinhTrangTuDong" />
+                            <span>@may.MaThietBi · @may.DongMay?.TenDongMay · @soLanThue.GetValueOrDefault(may.MaThietBi) lần</span>
+                            <button type="submit" name="status" value="BAO_TRI" class="btn btn-sm btn-primary">Chuyển bảo trì</button>
+                        </form>
+                    </li>
+                }
+            </ul>
+        </div>
+    }
+
     <!-- BỘ LỌC -->
     <div class="maintenance-filter panel">
 
@@ -92,10 +119,11 @@
             <input type="text"
                    id="maintenanceSearch"
                    class="form-control"
+                   aria-label="Tìm tên, mã thiết bị hoặc tình trạng"
                    placeholder="Tìm tên, mã thiết bị, tình trạng..." />
         </div>
 
-        <select id="maintenanceStatus" class="form-select">
+        <select id="maintenanceStatus" class="form-select" aria-label="Lọc theo trạng thái">
             <option value="">Tất cả trạng thái</option>
             <option value="BAO_TRI">Đang bảo trì</option>
             <option value="HONG">Hỏng</option>
@@ -188,36 +216,39 @@
                             </td>
 
                             <td>
-                                <div class="d-flex gap-2 flex-wrap">
+                                <div class="maintenance-actions">
 
-                                    <!-- BẢO TRÌ -->
-                                    <form asp-action="SetStatus"
-                                          method="post">
+                                    <!-- BẢO TRÌ: máy đang bảo trì rồi thì không cần nút này -->
+                                    @if (x.TrangThai != "BAO_TRI")
+                                    {
+                                        <form asp-action="SetStatus"
+                                              method="post">
 
-                                        @Html.AntiForgeryToken()
+                                            @Html.AntiForgeryToken()
 
-                                        <input type="hidden"
-                                               name="id"
-                                               value="@x.MaThietBi" />
+                                            <input type="hidden"
+                                                   name="id"
+                                                   value="@x.MaThietBi" />
 
-                                        <input type="hidden"
-                                               name="tinhTrang"
-                                               value="@x.TinhTrang" />
+                                            <input type="hidden"
+                                                   name="tinhTrang"
+                                                   value="@x.TinhTrang" />
 
-                                        <button type="submit"
-                                                name="status"
-                                                value="BAO_TRI"
-                                                class="btn btn-sm btn-outline-primary">
+                                            <button type="submit"
+                                                    name="status"
+                                                    value="BAO_TRI"
+                                                    class="btn btn-sm btn-outline-primary">
 
-                                            <i class="bi bi-tools"></i>
-                                            Bảo trì
-                                        </button>
-                                    </form>
+                                                <i class="bi bi-tools"></i>
+                                                Bảo trì
+                                            </button>
+                                        </form>
+                                    }
 
                                     <!-- HOÀN TẤT -->
                                     <form asp-action="SetStatus"
                                           method="post"
-                                          onsubmit="return confirm('Xác nhận thiết bị đã hoàn tất bảo trì và sẵn sàng sử dụng?')">
+                                          data-confirm="Xác nhận thiết bị đã hoàn tất bảo trì và sẵn sàng sử dụng?">
 
                                         @Html.AntiForgeryToken()
 
@@ -227,7 +258,7 @@
 
                                         <input type="hidden"
                                                name="tinhTrang"
-                                               value="TOT" />
+                                               value="Hoạt động tốt, đã hoàn tất bảo trì" />
 
                                         <button type="submit"
                                                 name="status"
@@ -242,7 +273,7 @@
                                     <!-- NGỪNG SỬ DỤNG -->
                                     <form asp-action="SetStatus"
                                           method="post"
-                                          onsubmit="return confirm('Bạn có chắc chắn muốn ngừng sử dụng thiết bị này?')">
+                                          data-confirm="Bạn có chắc chắn muốn ngừng sử dụng thiết bị này?">
 
                                         @Html.AntiForgeryToken()
 
@@ -294,6 +325,49 @@
 
     </div>
 
+    <!-- LỊCH SỬ PHIẾU BẢO TRÌ (API /api/bao-tri) -->
+    @{
+        var phieuBaoTri = ViewBag.PhieuBaoTri as List<RentalCamera.Controllers.BaoTriController.PhieuBaoTriVM>;
+        string TenTrangThaiPhieu(string s) => s switch
+        {
+            "MOI_TAO" => "Mới tạo", "DANG_XU_LY" => "Đang xử lý", "HOAN_TAT" => "Hoàn tất", "HUY" => "Đã hủy", _ => s
+        };
+    }
+    <div class="panel p-4 mt-4">
+        <h3 class="mb-3" style="font-size:1.05rem;font-weight:700">Lịch sử phiếu bảo trì</h3>
+        @if (phieuBaoTri == null)
+        {
+            <p class="text-muted mb-0">Không tải được lịch sử phiếu bảo trì.</p>
+        }
+        else if (phieuBaoTri.Count == 0)
+        {
+            <p class="text-muted mb-0">Chưa có phiếu bảo trì nào.</p>
+        }
+        else
+        {
+            <div class="table-responsive">
+                <table class="table table-sm align-middle mb-0">
+                    <thead>
+                        <tr><th>Mã phiếu</th><th>Thiết bị</th><th>Mô tả</th><th>Trạng thái</th><th>Tạo lúc</th><th>Hoàn tất lúc</th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var p in phieuBaoTri)
+                        {
+                            <tr>
+                                <td>@p.MaPhieuBaoTri</td>
+                                <td>@p.MaThietBi</td>
+                                <td>@p.MoTaLoi</td>
+                                <td>@TenTrangThaiPhieu(p.TrangThai)</td>
+                                <td>@RentalCamera.Services.GiamGiaDongMay.GioVietNam(p.ThoiGianTao).ToString("dd/MM/yyyy HH:mm")</td>
+                                <td>@(p.ThoiGianHoanTat is { } ht ? RentalCamera.Services.GiamGiaDongMay.GioVietNam(ht).ToString("dd/MM/yyyy HH:mm") : "—")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+
 </div>
 
 <!-- MODAL CẬP NHẬT -->
@@ -307,7 +381,7 @@
 
         <div class="modal-content maintenance-modal">
 
-            <form asp-action="SetStatus" method="post">
+            <form asp-action="SetStatus" method="post" enctype="multipart/form-data">
 
                 @Html.AntiForgeryToken()
 
@@ -330,12 +404,24 @@
 
                     <div class="mb-3">
 
-                        <label class="form-label">
+                        <label class="form-label" for="maintenanceDeviceSearch">
+                            Tìm thiết bị theo tên, mã hoặc serial
+                        </label>
+
+                        <input type="search"
+                               class="form-control mb-2"
+                               id="maintenanceDeviceSearch"
+                               autocomplete="off"
+                               placeholder="Ví dụ: Canon EOS R6" />
+
+                        <label class="form-label" for="maintenanceDevice">
                             Chọn thiết bị
                             <span class="text-danger">*</span>
+                            <small class="muted fw-normal" id="maintenanceDeviceCount" aria-live="polite"></small>
                         </label>
 
                         <select class="form-select"
+                                id="maintenanceDevice"
                                 name="id"
                                 required>
 
@@ -343,9 +429,9 @@
 
                             @foreach (var d in devices)
                             {
-                                <option value="@d.MaThietBi">
-                                    @d.MaThietBi -
-                                    @d.DongMay?.TenDongMay
+                                <option value="@d.MaThietBi" data-search="@($"{d.MaThietBi} {d.DongMay?.TenDongMay} {d.SoSerial}".ToLowerInvariant())">
+                                    @d.DongMay?.TenDongMay -
+                                    @d.MaThietBi
                                     (@StatusText(d.TrangThai))
                                 </option>
                             }
@@ -356,11 +442,12 @@
 
                     <div class="mb-3">
 
-                        <label class="form-label">
+                        <label class="form-label" for="maintenanceNewStatus">
                             Trạng thái mới
                         </label>
 
                         <select class="form-select"
+                                id="maintenanceNewStatus"
                                 name="status"
                                 required>
 
@@ -376,6 +463,10 @@
                                 Hoàn tất - Sẵn sàng
                             </option>
 
+                            <option value="DU_PHONG">
+                                Hoàn tất - Chuyển vào dự phòng
+                            </option>
+
                             <option value="NGUNG_KINH_DOANH">
                                 Ngừng sử dụng
                             </option>
@@ -386,14 +477,40 @@
 
                     <div class="mb-3">
 
-                        <label class="form-label">
+                        <label class="form-label" for="maintenanceCondition">
                             Tình trạng thực tế
                         </label>
 
-                        <textarea class="form-control"
-                                  name="tinhTrang"
-                                  rows="4"
-                                  placeholder="Mô tả tình trạng thiết bị..."></textarea>
+                        <select class="form-select"
+                                id="maintenanceCondition"
+                                name="tinhTrang"
+                                required>
+                            <option value="">-- Chọn tình trạng --</option>
+                            <option value="TOT">Tốt</option>
+                            <option value="TRAY_XUOC">Trầy xước</option>
+                            <option value="CAN_KIEM_TRA">Cần kiểm tra</option>
+                            <option value="HONG">Hỏng</option>
+                        </select>
+
+                    </div>
+
+                    <div class="mb-3" id="maintenancePhotoGroup" hidden>
+
+                        <label class="form-label" for="maintenancePhotos">
+                            Ảnh tình trạng hỏng
+                            <span class="text-danger">*</span>
+                        </label>
+
+                        <input type="file"
+                               class="form-control"
+                               id="maintenancePhotos"
+                               name="anh"
+                               accept="image/jpeg,image/png,image/webp"
+                               multiple />
+
+                        <small class="muted">JPG, PNG, WEBP, tối đa 5 MB mỗi ảnh và 10 ảnh mỗi lần. Ảnh được lưu trong lịch sử của thiết bị.</small>
+
+                        <div class="d-flex flex-wrap gap-2 mt-2" id="maintenancePhotoPreview"></div>
 
                     </div>
 
@@ -427,6 +544,64 @@
 
 @section Scripts {
 <script>
+// Popup cập nhật: tìm thiết bị theo tên và ảnh bắt buộc khi báo hỏng
+document.addEventListener("DOMContentLoaded", function () {
+
+    const deviceSearch = document.getElementById("maintenanceDeviceSearch");
+    const deviceSelect = document.getElementById("maintenanceDevice");
+    const deviceCount = document.getElementById("maintenanceDeviceCount");
+    const newStatus = document.getElementById("maintenanceNewStatus");
+    const photoGroup = document.getElementById("maintenancePhotoGroup");
+    const photos = document.getElementById("maintenancePhotos");
+    const preview = document.getElementById("maintenancePhotoPreview");
+
+    deviceSearch.addEventListener("input", function () {
+        const keyword = deviceSearch.value.trim().toLowerCase();
+        let visible = 0;
+        let firstMatch = null;
+
+        Array.from(deviceSelect.options).forEach(function (option) {
+            if (!option.value) return;
+            const match = option.dataset.search.includes(keyword);
+            option.hidden = !match;
+            option.disabled = !match;
+            if (match) {
+                visible++;
+                firstMatch = firstMatch || option;
+            }
+        });
+
+        deviceCount.textContent = keyword ? "(" + visible + " kết quả)" : "";
+        if (deviceSelect.selectedOptions[0]?.disabled || (keyword && !deviceSelect.value && visible === 1)) {
+            deviceSelect.value = visible === 1 ? firstMatch.value : "";
+        }
+    });
+
+    function syncPhotos() {
+        const broken = newStatus.value === "HONG";
+        photoGroup.hidden = !broken;
+        photos.required = broken;
+        photos.disabled = !broken;
+    }
+
+    newStatus.addEventListener("change", syncPhotos);
+    syncPhotos();
+
+    photos.addEventListener("change", function () {
+        preview.replaceChildren();
+        Array.from(photos.files).slice(0, 10).forEach(function (file) {
+            const url = URL.createObjectURL(file);
+            const img = document.createElement("img");
+            img.src = url;
+            img.alt = file.name;
+            img.setAttribute("data-no-fallback", "true");
+            img.style.cssText = "width:64px;height:64px;object-fit:cover;border-radius:8px";
+            img.onload = function () { URL.revokeObjectURL(url); };
+            preview.append(img);
+        });
+    });
+});
+
 document.addEventListener("DOMContentLoaded", function () {
 
     const search = document.getElementById("maintenanceSearch");

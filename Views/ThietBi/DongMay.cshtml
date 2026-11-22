@@ -1,0 +1,90 @@
+@model RentalCamera.Models.DongMay
+@using RentalCamera.Models
+@{
+    ViewData["Title"] = "Chi tiết dòng máy";
+    var anh = ViewBag.Anh as List<AnhThietBi> ?? new List<AnhThietBi>();
+    var thietBi = ViewBag.ThietBi as List<ThietBi> ?? new List<ThietBi>();
+    var giam = ViewBag.GiamGia as RentalCamera.Services.GiamGiaHienThi;
+    var giaSauGiam = Model.GiaThueNgay * (100 - (giam?.PhanTramHieuLuc ?? Model.PhanTramGiamGia)) / 100;
+}
+
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <div>
+        <h2 class="h4 mb-1">@Model.TenDongMay</h2>
+        <small class="text-muted">@Model.MaDongMay</small>
+    </div>
+    <a class="btn btn-outline-primary" asp-action="Index"><i class="bi bi-arrow-left"></i> Danh sách dòng máy</a>
+</div>
+
+<div class="row g-3 mb-3">
+    <div class="col-lg-5">
+        <section class="panel h-100">
+            <h3 class="h6 mb-3">Thông tin</h3>
+            <dl class="row mb-0">
+                <dt class="col-5 fw-semibold">Danh mục</dt>
+                <dd class="col-7">@Model.DanhMuc?.TenDanhMuc</dd>
+                <dt class="col-5 fw-semibold">Thương hiệu</dt>
+                <dd class="col-7">@Model.ThuongHieu?.TenThuongHieu</dd>
+                <dt class="col-5 fw-semibold">Giá thuê/ngày</dt>
+                <dd class="col-7">@Model.GiaThueNgay.ToString("N0") đ</dd>
+                <dt class="col-5 fw-semibold">Giảm giá</dt>
+                <dd class="col-7">@RentalCamera.Services.GiamGiaDongMay.HienThi(Model, giam)<small class="d-block text-muted">@giam?.MoTaThoiGian()</small></dd>
+                <dt class="col-5 fw-semibold">Giá sau giảm</dt>
+                <dd class="col-7">@giaSauGiam.ToString("N0") đ</dd>
+                <dt class="col-5 fw-semibold">Tiền cọc</dt>
+                <dd class="col-7">@Model.TienCoc.ToString("N0") đ</dd>
+                <dt class="col-5 fw-semibold">Số thiết bị</dt>
+                <dd class="col-7 mb-0">@thietBi.Count</dd>
+            </dl>
+            @if (!string.IsNullOrWhiteSpace(Model.MoTa))
+            {
+                <h3 class="h6 mt-3">Mô tả</h3>
+                <p class="mb-0" style="white-space:pre-line">@Model.MoTa</p>
+            }
+        </section>
+    </div>
+    <div class="col-lg-7">
+        <section class="panel h-100">
+            <h3 class="h6 mb-3">Ảnh dòng máy</h3>
+            @if (anh.Any())
+            {
+                <div class="d-flex flex-wrap gap-2">
+                    @foreach (var x in anh)
+                    {
+                        <a href="@x.DuongDanAnh" target="_blank" rel="noopener">
+                            <img src="@x.DuongDanAnh" alt="Ảnh @Model.TenDongMay" loading="lazy" style="width:140px;height:140px;object-fit:cover;border-radius:8px" />
+                        </a>
+                    }
+                </div>
+            }
+            else
+            {
+                <p class="text-muted mb-0">Dòng máy này chưa có ảnh.</p>
+            }
+        </section>
+    </div>
+</div>
+
+<section class="panel table-responsive">
+    <h3 class="h6 mb-3">Thiết bị thuộc dòng máy</h3>
+    <table class="table align-middle">
+        <thead><tr><th>Mã thiết bị</th><th>Serial</th><th>Chi nhánh</th><th>Tình trạng</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
+        <tbody>
+            @foreach (var x in thietBi)
+            {
+                <tr>
+                    <td><strong>@x.MaThietBi</strong></td>
+                    <td>@x.SoSerial</td>
+                    <td>@x.CuaHang?.TenCuaHang</td>
+                    <td>@x.TinhTrang</td>
+                    <td class="text-nowrap">@NhanHienThi.Ma(x.TrangThai)</td>
+                    <td><a class="btn btn-outline-primary btn-sm text-nowrap" asp-controller="ThietBi" asp-action="Details" asp-route-id="@x.MaThietBi"><i class="bi bi-eye"></i> Chi tiết</a></td>
+                </tr>
+            }
+            @if (!thietBi.Any())
+            {
+                <tr><td colspan="6" class="text-center text-muted py-4">Dòng máy này chưa có thiết bị.</td></tr>
+            }
+        </tbody>
+    </table>
+</section>

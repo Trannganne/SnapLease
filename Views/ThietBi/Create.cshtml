@@ -1,2 +1,295 @@
 @model RentalCamera.Models.ThietBi
-@{ViewData["Title"]="Thêm thiết bị";}<div class="page-head"><div><h1>Thêm thiết bị mới</h1><p>Khai báo thiết bị vật lý và đưa vào kho cho thuê</p></div><a asp-action="Index" class="btn btn-outline-secondary">Quay lại</a></div><div class="panel"><form method="post" enctype="multipart/form-data" class="row g-3">@Html.AntiForgeryToken()<div asp-validation-summary="ModelOnly" class="text-danger"></div><div class="col-md-6"><label>Mã thiết bị</label><input asp-for="MaThietBi" class="form-control" required></div><div class="col-md-6"><label>Serial</label><input asp-for="SoSerial" class="form-control" required></div><div class="col-md-6"><label>Dòng máy</label><select asp-for="MaDongMay" class="form-select">@foreach(var x in (IEnumerable<RentalCamera.Models.DongMay>)ViewBag.DongMay){<option value="@x.MaDongMay">@x.TenDongMay</option>}</select></div><div class="col-md-6"><label>Cửa hàng</label><select asp-for="MaCuaHang" class="form-select">@foreach(var x in (IEnumerable<RentalCamera.Models.CuaHang>)ViewBag.CuaHang){<option value="@x.MaCuaHang">@x.TenCuaHang</option>}</select></div><div class="col-md-4"><label>Tình trạng</label><select asp-for="TinhTrang" class="form-select"><option value="TOT">Tốt</option><option value="TRAY_XUOC">Trầy xước</option><option value="CAN_KIEM_TRA">Cần kiểm tra</option><option value="HONG">Hỏng</option></select></div><div class="col-md-4"><label>Trạng thái</label><select asp-for="TrangThai" class="form-select"><option value="SAN_SANG">Sẵn sàng</option><option value="BAO_TRI">Bảo trì</option><option value="HONG">Hỏng</option></select></div><div class="col-md-4"><label>Ngày nhập</label><input asp-for="NgayNhap" type="date" class="form-control"></div><div class="col-12"><label class="form-label">Ảnh thiết bị (JPG, PNG, WebP; tối đa 5 MB)</label><input class="form-control" type="file" name="anh" accept="image/jpeg,image/png,image/webp"/><small class="text-muted">Ảnh được lưu theo dòng máy và dùng chung cho các thiết bị cùng dòng.</small></div><div class="col-12"><button class="btn btn-primary"><i class="bi bi-check2"></i> Lưu thiết bị</button></div></form></div>
+@using RentalCamera.Models
+
+@{
+    ViewData["Title"] = "Thêm thiết bị";
+    var dongMay = ViewBag.DongMay as IEnumerable<DongMay>
+        ?? Enumerable.Empty<DongMay>();
+
+    var cuaHang = ViewBag.CuaHang as IEnumerable<CuaHang>
+        ?? Enumerable.Empty<CuaHang>();
+}
+
+<link rel="stylesheet"
+      href="~/css/pages/thietbi-create.css"
+      asp-append-version="true" />
+
+<div class="device-create">
+
+    <form asp-action="Create"
+          method="post"
+          enctype="multipart/form-data"
+          id="deviceCreateForm">
+
+        @Html.AntiForgeryToken()
+
+        <div asp-validation-summary="ModelOnly"
+             class="text-danger mb-3"></div>
+
+        <div class="device-grid">
+
+            <!-- THÔNG TIN THIẾT BỊ -->
+            <section class="device-card">
+
+                <div class="device-section-title">
+                    <i class="bi bi-info-circle"></i>
+                    <h2>Thông tin thiết bị</h2>
+                </div>
+
+                <div class="device-fields">
+
+                    <div class="device-field">
+                        <label asp-for="MaThietBi">
+                            Mã thiết bị <span>*</span>
+                        </label>
+
+                        <input asp-for="MaThietBi"
+                               class="form-control"
+                               placeholder="Nhập mã thiết bị"
+                               required />
+
+                        <span asp-validation-for="MaThietBi"
+                              class="text-danger"></span>
+                    </div>
+
+                    <div class="device-field">
+                        <label asp-for="SoSerial">
+                            Số serial <span>*</span>
+                        </label>
+
+                        <input asp-for="SoSerial"
+                               class="form-control"
+                               placeholder="Nhập số serial"
+                               required />
+
+                        <span asp-validation-for="SoSerial"
+                              class="text-danger"></span>
+                    </div>
+
+                    <div class="device-field">
+                        <label asp-for="MaDongMay">
+                            Dòng máy <span>*</span>
+                        </label>
+
+                        <select asp-for="MaDongMay"
+                                class="form-select"
+                                required>
+
+                            <option value="">-- Chọn dòng máy --</option>
+
+                            @foreach (var x in dongMay)
+                            {
+                                <option value="@x.MaDongMay">
+                                    @x.TenDongMay
+                                </option>
+                            }
+
+                        </select>
+
+                        <span asp-validation-for="MaDongMay"
+                              class="text-danger"></span>
+                    </div>
+
+                    <div class="device-field">
+                        <label asp-for="MaCuaHang">
+                            Cửa hàng <span>*</span>
+                        </label>
+
+                        <select asp-for="MaCuaHang"
+                                class="form-select"
+                                required>
+
+                            <option value="">-- Chọn cửa hàng --</option>
+
+                            @foreach (var x in cuaHang)
+                            {
+                                <option value="@x.MaCuaHang">
+                                    @x.TenCuaHang
+                                </option>
+                            }
+
+                        </select>
+
+                        <span asp-validation-for="MaCuaHang"
+                              class="text-danger"></span>
+                    </div>
+
+                    <div class="device-field">
+                        <label asp-for="TinhTrang">Tình trạng</label>
+
+                        <select asp-for="TinhTrang" class="form-select" required>
+                            <option value="">-- Chọn tình trạng --</option>
+                            <option value="TOT">Tốt</option>
+                            <option value="TRAY_XUOC">Trầy xước</option>
+                            <option value="CAN_KIEM_TRA">Cần kiểm tra</option>
+                            <option value="HONG">Hỏng</option>
+                        </select>
+                    </div>
+
+                    <div class="device-field">
+                        <label asp-for="TrangThai">Trạng thái</label>
+
+                        <select asp-for="TrangThai" class="form-select">
+                            <option value="SAN_SANG">Sẵn sàng</option>
+                            <option value="DU_PHONG">Dự phòng</option>
+                            <option value="BAO_TRI">Bảo trì</option>
+                            <option value="HONG">Hỏng</option>
+                        </select>
+                    </div>
+
+                    <div class="device-field device-field-wide">
+                        <label asp-for="NgayNhap">Ngày nhập</label>
+
+                        <input asp-for="NgayNhap"
+                               type="date"
+                               class="form-control" />
+                    </div>
+
+                </div>
+            </section>
+
+            <!-- HÌNH ẢNH THIẾT BỊ -->
+            <section class="device-card device-image-card">
+
+                <div class="device-section-title">
+                    <i class="bi bi-image"></i>
+                    <h2>Hình ảnh thiết bị</h2>
+                </div>
+
+                <label class="device-upload" for="deviceImage">
+                    <i class="bi bi-cloud-arrow-up"></i>
+
+                    <strong>Nhấn để chọn ảnh</strong>
+
+                    <span>
+                        JPG, PNG hoặc WebP · Tối đa 5 MB
+                    </span>
+                </label>
+
+                <input id="deviceImage"
+                       name="anh"
+                       type="file"
+                       accept="image/jpeg,image/png,image/webp"
+                       class="visually-hidden" />
+
+                <div class="device-preview-heading">
+                    <strong>Xem trước</strong>
+
+                    <button type="button"
+                            id="removeDeviceImage"
+                            class="device-remove"
+                            hidden>
+                        <i class="bi bi-x-circle"></i>
+                        Bỏ ảnh
+                    </button>
+                </div>
+
+                <div class="device-preview" id="devicePreview">
+                    <i class="bi bi-camera"></i>
+                    <span>Chưa chọn ảnh</span>
+                </div>
+
+                <div class="device-image-note">
+                    <i class="bi bi-info-circle"></i>
+                    Ảnh này được lưu theo dòng máy và có thể
+                    hiển thị cho các thiết bị cùng dòng.
+                </div>
+
+                <p id="deviceImageError"
+                   class="text-danger small mt-2"
+                   role="alert"></p>
+
+            </section>
+
+        </div>
+
+        <!-- NÚT THAO TÁC -->
+        <div class="device-actions">
+
+            <a asp-action="Index" class="btn device-cancel">
+                <i class="bi bi-x-lg"></i>
+                Hủy bỏ
+            </a>
+
+            <button type="submit" class="btn device-save">
+                <i class="bi bi-floppy"></i>
+                Lưu thiết bị
+            </button>
+
+        </div>
+
+    </form>
+</div>
+
+<script>
+(() => {
+    const input = document.getElementById('deviceImage');
+    const preview = document.getElementById('devicePreview');
+    const remove = document.getElementById('removeDeviceImage');
+    const error = document.getElementById('deviceImageError');
+
+    let currentUrl = null;
+
+    function reset() {
+        input.value = '';
+
+        if (currentUrl) {
+            URL.revokeObjectURL(currentUrl);
+        }
+
+        currentUrl = null;
+
+        preview.innerHTML =
+            '<i class="bi bi-camera"></i><span>Chưa chọn ảnh</span>';
+
+        remove.hidden = true;
+    }
+
+    input.addEventListener('change', () => {
+        error.textContent = '';
+
+        const file = input.files[0];
+
+        if (!file) {
+            reset();
+            return;
+        }
+
+        const validTypes = [
+            'image/jpeg',
+            'image/png',
+            'image/webp'
+        ];
+
+        if (!validTypes.includes(file.type)
+            || file.size === 0
+            || file.size > 5 * 1024 * 1024) {
+
+            reset();
+
+            error.textContent =
+                'Chỉ chấp nhận JPG, PNG, WebP và tối đa 5 MB.';
+
+            return;
+        }
+
+        if (currentUrl) {
+            URL.revokeObjectURL(currentUrl);
+        }
+
+        currentUrl = URL.createObjectURL(file);
+
+        const img = document.createElement('img');
+        img.src = currentUrl;
+        img.alt = 'Ảnh thiết bị đã chọn';
+
+        preview.replaceChildren(img);
+        remove.hidden = false;
+    });
+
+    remove.addEventListener('click', () => {
+        reset();
+        error.textContent = '';
+    });
+})();
+</script>

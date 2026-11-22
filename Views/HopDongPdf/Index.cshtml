@@ -2,41 +2,155 @@
 @using System.Text.Json
 @{
     Layout = null;
-    string Value(JsonElement node) => node.ValueKind switch {
-        JsonValueKind.String => node.GetString() ?? "—",
-        JsonValueKind.Null or JsonValueKind.Undefined => "—",
-        _ => node.ToString()
-    };
-    string Find(params string[] keys) {
-        foreach (var key in keys) if (Model.ValueKind == JsonValueKind.Object)
-            foreach (var p in Model.EnumerateObject())
-                if (string.Equals(p.Name, key, StringComparison.OrdinalIgnoreCase)) return Value(p.Value);
-        return "—";
+
+    JsonElement? Con(JsonElement? node, string key)
+    {
+        if (node is not { ValueKind: JsonValueKind.Object } value) return null;
+        foreach (var p in value.EnumerateObject())
+            if (string.Equals(p.Name, key, StringComparison.OrdinalIgnoreCase)) return p.Value;
+        return null;
     }
-    var fields = new (string Title, string[] Keys)[] {
-        ("Mã hợp đồng", new[]{"maHopDong", "MaHopDong", "id"}),
-        ("Mã khách thuê", new[]{"maKhachThue", "maKhachHang", "khachThueId"}),
-        ("Ngày bắt đầu", new[]{"ngayBatDau", "thoiGianNhan", "ngayNhan"}),
-        ("Ngày trả dự kiến", new[]{"ngayKetThuc", "thoiGianTraDuKien", "ngayTraDuKien"}),
-        ("Trạng thái", new[]{"trangThai", "status"}),
-        ("Tổng tiền", new[]{"tongTien", "tongThanhToan", "thanhTien"}),
-        ("Tiền cọc", new[]{"tienCoc", "tongTienCoc"})
-    };
+    IEnumerable<JsonElement> DanhSach(JsonElement? node) =>
+        node is { ValueKind: JsonValueKind.Array } value ? value.EnumerateArray() : Enumerable.Empty<JsonElement>();
+    string Chu(JsonElement? node, string key)
+    {
+        var value = Con(node, key);
+        if (value is null || value.Value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined) return "—";
+        var text = value.Value.ValueKind == JsonValueKind.String ? value.Value.GetString() : value.Value.ToString();
+        return string.IsNullOrWhiteSpace(text) ? "—" : text;
+    }
+    string Tien(JsonElement? node, string key) =>
+        Con(node, key) is { ValueKind: JsonValueKind.Number } value && value.TryGetDecimal(out var money) ? money.ToString("N0") + " đ" : "—";
+    string So(JsonElement? node, string key) =>
+        Con(node, key) is { ValueKind: JsonValueKind.Number } value ? value.ToString() : "—";
+    string Ngay(JsonElement? node, string key) =>
+        DateTime.TryParse(Chu(node, key), out var time) ? time.ToString("dd/MM/yyyy HH:mm") : "—";
+
+    JsonElement? hopDong = Model;
+    var khach = Con(hopDong, "khachThue");
+    var chiNhanh = Con(hopDong, "chiNhanh");
+    var chiTiet = DanhSach(Con(hopDong, "chiTiet")).ToList();
+    var coPdf = Chu(hopDong, "tepHopDongUrl") != "—";
+
+    var noiDungDaKy = ViewBag.NoiDungDaKy as JsonElement?;
+    var hienHanh = ViewBag.DieuKhoanHienHanh as JsonElement?;
+    var phienBan = Chu(hopDong, "phienBanDieuKhoan");
+
+    // Ưu tiên đúng điều khoản khách đã ký; chưa ký thì chỉ dùng điều khoản hiện hành khi cùng phiên bản với hợp đồng
+    var dieuKhoanDaKy = DanhSach(Con(Con(noiDungDaKy, "noiDung"), "dieuKhoan")).ToList();
+    var dieuKhoan = dieuKhoanDaKy.Any()
+        ? dieuKhoanDaKy
+        : Chu(hienHanh, "phienBan") == phienBan ? DanhSach(Con(hienHanh, "noiDung")).ToList() : new List<JsonElement>();
 }
 <!doctype html>
 <html lang="vi"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
 <title>Hợp đồng @ViewBag.ContractId - SnapLease</title>
 <style>
-*{box-sizing:border-box}body{font:14px Arial,sans-serif;color:#1b2435;background:#eef2f8;margin:0}.toolbar{padding:16px;text-align:center;background:#142039}.toolbar button{background:#5b44b5;color:white;border:0;border-radius:8px;padding:12px 24px;cursor:pointer}.paper{width:210mm;min-height:297mm;margin:24px auto;background:white;padding:18mm;box-shadow:0 8px 28px #0002}.brand{display:flex;align-items:center;gap:22px;border-bottom:2px solid #5b44b5;padding-bottom:18px}.brand img{width:180px;max-height:75px;object-fit:contain}.brand h1{font-size:22px;margin:0;color:#372184}.brand p{margin:6px 0;color:#637083}.hero{width:100%;height:120px;object-fit:cover;object-position:center;margin-top:18px;border-radius:8px}.meta{text-align:right;color:#687488;font-size:12px;margin:14px 0 30px}h2{text-align:center;text-transform:uppercase;font-size:20px}table{width:100%;border-collapse:collapse;margin-top:25px}th,td{border:1px solid #d8dce5;padding:11px;text-align:left;vertical-align:top}th{width:35%;background:#f4f1fc}.signatures{display:flex;justify-content:space-between;margin-top:70px;text-align:center}.signatures div{width:45%;min-height:100px}.note{font-size:12px;color:#667085;margin-top:30px}@@page{size:A4;margin:0}@@media print{body{background:white}.toolbar{display:none}.paper{margin:0;box-shadow:none;width:auto;min-height:0;break-after:auto} }
+*{box-sizing:border-box}body{font:14px/1.5 Arial,sans-serif;color:#1b2435;background:#eef2f8;margin:0}.toolbar{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;padding:16px;background:#142039}.toolbar button,.toolbar a{background:#0b5ed7;color:#fff;border:0;border-radius:8px;padding:12px 24px;cursor:pointer;font:inherit;font-weight:600;text-decoration:none}.paper{width:210mm;min-height:297mm;margin:24px auto;background:#fff;padding:18mm;box-shadow:0 8px 28px #0002}.brand{display:flex;align-items:center;gap:22px;border-bottom:2px solid #0b5ed7;padding-bottom:18px}.brand img{width:180px;max-height:75px;object-fit:contain}.brand h1{font-size:22px;margin:0;color:#0a3f94}.brand p{margin:6px 0;color:#566378}.meta{text-align:right;color:#566378;font-size:12px;margin:14px 0 24px}h2{text-align:center;text-transform:uppercase;font-size:20px;margin:0 0 4px}.code{text-align:center;margin:0 0 22px;color:#566378}h3{font-size:15px;margin:24px 0 8px;color:#0a3f94}table{width:100%;border-collapse:collapse}th,td{border:1px solid #d8dce5;padding:9px 11px;text-align:left;vertical-align:top;overflow-wrap:anywhere}.info th{width:32%;background:#f2f6fd}.list th{background:#f2f6fd}.num{text-align:right;white-space:nowrap}ol{margin:0;padding-left:20px}li{margin-bottom:6px}.proofs{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}figure{margin:0;border:1px solid #d8dce5;border-radius:6px;padding:8px;break-inside:avoid}figure img{width:100%;height:130px;object-fit:contain;background:#f6f8fb}figcaption{font-size:12px;color:#566378;margin-top:6px}.signatures{display:flex;justify-content:space-between;margin-top:48px;text-align:center;break-inside:avoid}.signatures div{width:45%;min-height:100px}.note{font-size:12px;color:#566378;margin-top:24px}@@media screen and (max-width:900px){.paper{width:auto;min-height:0;margin:12px;padding:20px}.brand{flex-wrap:wrap;gap:12px}.brand img{width:130px}.signatures{gap:16px}.signatures div{width:50%}th,td{padding:8px}.proofs{grid-template-columns:repeat(2,1fr)}}@@page{size:A4;margin:12mm}@@media print{body{background:#fff}.toolbar{display:none}.paper{margin:0;padding:0;box-shadow:none;width:auto;min-height:0}}
 </style></head><body>
-<div class="toolbar"><button type="button" onclick="window.print()">In / Lưu thành PDF</button></div>
+<div class="toolbar">
+    <button type="button" onclick="window.print()">In / Lưu thành PDF</button>
+    @if (coPdf)
+    {
+        <a href="@Url.Action("HopDongTep", "SnapLease", new { id = ViewBag.ContractId })" target="_blank" rel="noopener">Xem PDF gốc của hợp đồng</a>
+    }
+</div>
 <article class="paper">
 <header class="brand"><img src="@Url.Content("~/images/logo.png")" alt="SnapLease"/><div><h1>SNAPLEASE</h1><p>Hệ thống cho thuê thiết bị nhiếp ảnh</p></div></header>
-<img class="hero" src="@Url.Content("~/images/banner.png")" alt="Thiết bị nhiếp ảnh"/>
-<div class="meta">Thông tin truy xuất từ Backend API · @DateTime.Now.ToString("dd/MM/yyyy HH:mm")</div>
+<div class="meta">In lúc @DateTime.Now.ToString("dd/MM/yyyy HH:mm")</div>
 <h2>Hợp đồng thuê thiết bị</h2>
-<p>Thông tin hợp đồng được lấy trực tiếp từ API. Vui lòng đối chiếu trước khi ký xác nhận.</p>
-<table><tbody>@foreach(var field in fields){<tr><th>@field.Title</th><td>@Find(field.Keys)</td></tr>}</tbody></table>
+<p class="code">Số: @Chu(hopDong, "maHopDong") · @NhanHienThi.Ma(Chu(hopDong, "trangThai"))</p>
+
+<h3>Bên cho thuê</h3>
+<table class="info"><tbody>
+    <tr><th>Chi nhánh</th><td>@Chu(chiNhanh, "tenCuaHang")</td></tr>
+    <tr><th>Địa chỉ</th><td>@Chu(chiNhanh, "diaChi")</td></tr>
+    <tr><th>Điện thoại</th><td>@Chu(chiNhanh, "soDienThoai")</td></tr>
+</tbody></table>
+
+<h3>Bên thuê</h3>
+<table class="info"><tbody>
+    <tr><th>Họ và tên</th><td>@Chu(khach, "hoTen")</td></tr>
+    <tr><th>Giấy tờ tùy thân</th><td>@Chu(khach, "cccd")</td></tr>
+    <tr><th>Điện thoại</th><td>@Chu(khach, "soDienThoai")</td></tr>
+    <tr><th>Email</th><td>@Chu(khach, "email")</td></tr>
+    <tr><th>Địa chỉ</th><td>@Chu(khach, "diaChi")</td></tr>
+</tbody></table>
+
+<h3>Thời gian và giá trị thuê</h3>
+<table class="info"><tbody>
+    <tr><th>Nhận thiết bị</th><td>@Ngay(hopDong, "thoiGianBanGiao")</td></tr>
+    <tr><th>Trả dự kiến</th><td>@Ngay(hopDong, "thoiGianTraDuKien")</td></tr>
+    <tr><th>Tổng tiền thuê</th><td>@Tien(hopDong, "tongTien")</td></tr>
+    <tr><th>Tiền cọc</th><td>@Tien(hopDong, "tongTienCoc")</td></tr>
+</tbody></table>
+
+<h3>Thiết bị thuê</h3>
+<table class="list">
+    <thead><tr><th>Dòng máy</th><th class="num">Số lượng</th><th class="num">Số ngày</th><th class="num">Đơn giá</th><th class="num">Thành tiền</th></tr></thead>
+    <tbody>
+        @foreach (var dong in DanhSach(Con(hopDong, "datTheoDongMay")))
+        {
+            <tr><td>@Chu(dong, "tenDongMay")</td><td class="num">@So(dong, "soLuong")</td><td class="num">@So(dong, "soNgayThue")</td><td class="num">@Tien(dong, "donGiaTieuChuan")</td><td class="num">@Tien(dong, "thanhTien")</td></tr>
+        }
+    </tbody>
+</table>
+
+@if (chiTiet.Any())
+{
+    <h3>Máy đã phân bổ</h3>
+    <table class="list">
+        <thead><tr><th>Mã thiết bị</th><th>Serial</th><th>Tình trạng lúc giao</th><th>Giao lúc</th></tr></thead>
+        <tbody>
+            @foreach (var may in chiTiet)
+            {
+                <tr><td>@Chu(may, "maThietBi")</td><td>@Chu(may, "soSerial")</td><td>@NhanHienThi.Ma(Chu(may, "tinhTrangLucGiao"))</td><td>@Ngay(may, "ngayGiaoThucTe")</td></tr>
+            }
+        </tbody>
+    </table>
+}
+
+<h3>Điều khoản (phiên bản @phienBan)</h3>
+@if (dieuKhoan.Any())
+{
+    <ol>
+        @foreach (var dong in dieuKhoan)
+        {
+            <li>@dong.ToString()</li>
+        }
+    </ol>
+}
+else
+{
+    <p>Không có nội dung điều khoản của phiên bản này trên hệ thống.</p>
+}
+
+<h3>Xác nhận ký</h3>
+<table class="info"><tbody>
+    <tr><th>Hình thức ký</th><td>@NhanHienThi.Ma(Chu(hopDong, "hinhThucKy"))</td></tr>
+    <tr><th>Ngày ký</th><td>@Ngay(hopDong, "ngayKy")</td></tr>
+    <tr><th>Đồng ý điều khoản</th><td>@(Chu(hopDong, "daDongYDieuKhoan") == "True" ? "Đã đồng ý" : "Chưa đồng ý")</td></tr>
+    <tr><th>Nội dung đã ký</th><td>@(noiDungDaKy == null ? "Chưa có bản lưu nội dung đã ký" : Chu(noiDungDaKy, "maBamHopLe") == "True" ? "Có bản lưu, mã băm khớp" : "Có bản lưu, mã băm KHÔNG khớp")</td></tr>
+    <tr><th>Tệp PDF hợp đồng</th><td>@(coPdf ? "Đã có trên hệ thống" : "Chưa có")</td></tr>
+</tbody></table>
+
+@{
+    var anh = chiTiet.SelectMany(may => DanhSach(Con(may, "anhBienBan")).Select(a => (May: Chu(may, "maThietBi"), Anh: a))).ToList();
+}
+@if (anh.Any())
+{
+    <h3>Ảnh biên bản</h3>
+    <div class="proofs">
+        @foreach (var item in anh)
+        {
+            <figure>
+                <img src="@RentalCamera.Controllers.SnapLeaseController.DuongDanHienThiAnh(Chu(item.Anh, "duongDanAnh"))" alt="Ảnh @NhanHienThi.Ma(Chu(item.Anh, "loai")) của @item.May" />
+                <figcaption>@item.May · @NhanHienThi.Ma(Chu(item.Anh, "loai")) · @Ngay(item.Anh, "thoiGianChup")</figcaption>
+            </figure>
+        }
+    </div>
+}
+
 <div class="signatures"><div><strong>ĐẠI DIỆN CỬA HÀNG</strong><p>(Ký, ghi rõ họ tên)</p></div><div><strong>KHÁCH THUÊ</strong><p>(Ký, ghi rõ họ tên)</p></div></div>
-<p class="note">Đây là bản in tóm tắt thông tin hợp đồng từ API, chưa thay thế mẫu hợp đồng pháp lý có đầy đủ điều khoản.</p>
+<p class="note">Bản in tổng hợp từ dữ liệu hợp đồng trên hệ thống. Khi có tệp PDF, tệp PDF khách đã xác nhận là bản gốc của hợp đồng.</p>
 </article></body></html>

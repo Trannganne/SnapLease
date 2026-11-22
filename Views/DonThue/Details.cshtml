@@ -1,78 +1,2219 @@
-@model RentalCamera.Models.HopDong
+﻿@model RentalCamera.Models.HopDong
 @using RentalCamera.Models
+@using System.Text.Json
+
 @{
- ViewData["Title"] = "Hợp đồng " + Model.MaHopDong;
- var fines = (IEnumerable<PhieuPhat>)(ViewBag.PhiPhat ?? new List<PhieuPhat>());
- var details = (IEnumerable<ChiTietHopDong>)(ViewBag.ChiTiet ?? new List<ChiTietHopDong>());
- var devices = (IEnumerable<ThietBi>)(ViewBag.ThietBi ?? new List<ThietBi>());
- var payments = (IEnumerable<ThanhToan>)(ViewBag.ThanhToan ?? new List<ThanhToan>());
- var fineTotal = fines.Where(x=>x.TrangThai!="DA_HUY").Sum(x=>x.SoTien);
- var signed = !string.IsNullOrWhiteSpace(Model.TepHopDongUrl);
- var status = Model.TrangThai;
- var stage = status switch { "CHO_THANH_TOAN_COC" => 2, "DA_KY" => 3, "CHO_BAN_GIAO" => 4, "DANG_THUE" => 5, "CHO_HOAN_TRA" => 7, "DA_HOAN_THANH" => 7, _ => 1 };
- var stages = new[]{"Đặt thuê","Tiền cọc","Phân bổ máy","Bàn giao","Đang thuê","Nhận trả","Quyết toán"};
- var isRenting = status == "DANG_THUE";
- var latestHandover = details.Where(x=>x.NgayGiaoThucTe.HasValue).OrderByDescending(x=>x.NgayGiaoThucTe).FirstOrDefault();
- var paidDeposit = payments.Where(x=>x.LoaiThanhToan=="TIEN_COC" && (x.TrangThai=="DA_THANH_TOAN" || x.TrangThai=="THANH_CONG")).Sum(x=>x.SoTien);
+    ViewData["Title"] = "Hợp đồng " + Model.MaHopDong;
+
+    var fines = ((IEnumerable<PhieuPhat>)(ViewBag.PhiPhat
+        ?? new List<PhieuPhat>())).ToList();
+
+    var details = ((IEnumerable<ChiTietHopDong>)(ViewBag.ChiTiet
+        ?? new List<ChiTietHopDong>())).ToList();
+
+    var devices = ((IEnumerable<ThietBi>)(ViewBag.ThietBi
+        ?? new List<ThietBi>())).ToList();
+
+    var payments = ((IEnumerable<ThanhToan>)(ViewBag.ThanhToan
+        ?? new List<ThanhToan>())).ToList();
+
+    var status = Model.TrangThai ?? "";
+    // Ô hiển thị khách đã xác nhận nhận thiết bị trên ứng dụng (chỉ đọc, không đổi quy trình hợp đồng)
+    var daBanGiao = status is "DANG_THUE" or "CHO_HOAN_TRA" or "HOAN_THANH";
+    var (xnIcon, xnCss, xnTieuDe, xnMoTa) = status == "DA_HUY"
+        ? ("bi-dash-circle", "muted", "Không áp dụng", "Hợp đồng đã hủy.")
+        : Model.DaXacNhanBanGiao
+            ? ("bi-patch-check-fill", "ok", "Khách đã xác nhận nhận thiết bị", "Khách đã bấm xác nhận nhận máy trên ứng dụng SnapLease.")
+            : daBanGiao
+                ? ("bi-hourglass-split", "wait", "Khách chưa xác nhận nhận thiết bị", "Cửa hàng đã bàn giao, đang chờ khách xác nhận trên ứng dụng.")
+                : ("bi-box-seam", "muted", "Chưa bàn giao thiết bị", "Khách chỉ xác nhận được sau khi cửa hàng bàn giao xong.");
+
+    var signed = !string.IsNullOrWhiteSpace(Model.TepHopDongUrl);
+
+    var fineTotal = fines
+        .Where(x => x.TrangThai is not ("HUY" or "DA_HUY"))
+        .Sum(x => x.SoTien);
+
+    var paidDeposit = payments
+        .Where(x =>
+            x.LoaiThanhToan == "TIEN_COC" &&
+            (x.TrangThai == "DA_THANH_TOAN" ||
+             x.TrangThai == "THANH_CONG"))
+        .Sum(x => x.SoTien);
+
+    // Cùng cách tính với quyết toán: trừ phần tiền thuê chưa thu và phí phạt vào cọc
+    var paidRent = payments
+        .Where(x =>
+            x.LoaiThanhToan == "TIEN_THUE" &&
+            (x.TrangThai == "DA_THANH_TOAN" ||
+             x.TrangThai == "THANH_CONG"))
+        .Sum(x => x.SoTien);
+
+    // Phiếu gia hạn có hiệu lực: cùng điều kiện Backend dùng khi tính quyết toán
+    var extensionFee = (ViewBag.PhuLuc as List<PhuLuc> ?? new List<PhuLuc>())
+        .Where(x => x.TrangThai is "DA_HIEU_LUC" or "DA_XAC_NHAN")
+        .Sum(x => x.ChiPhiPhatSinh);
+
+    var paidExtension = payments
+        .Where(x =>
+            x.LoaiThanhToan == "PHI_GIA_HAN" &&
+            (x.TrangThai == "DA_THANH_TOAN" ||
+             x.TrangThai == "THANH_CONG"))
+        .Sum(x => x.SoTien);
+
+    var estimatedOwed = Math.Max(0m, Model.TongTien - paidRent) + Math.Max(0m, extensionFee - paidExtension) + fineTotal;
+    var estimatedRefund = Math.Max(0m, paidDeposit - estimatedOwed);
+    var estimatedExtra = Math.Max(0m, estimatedOwed - paidDeposit);
+
+    var latestHandover = details
+        .Where(x => x.NgayGiaoThucTe.HasValue)
+        .OrderByDescending(x => x.NgayGiaoThucTe)
+        .FirstOrDefault();
+
+    var allocatedCount = details.Count;
+    var handedOverCount = details.Count(x => x.NgayGiaoThucTe.HasValue);
+    var returnedCount = details.Count(x => x.NgayNhanThucTe.HasValue);
+
+    var isStaffOrAdmin =
+        (ViewBag.Role as string) is "ADMIN" or "NHAN_VIEN";
+
+    var canHandover = status == "CHO_BAN_GIAO";
+    var canReturn = status == "DANG_THUE";
+
+    var stages = new[]
+    {
+        "Đặt thuê",
+        "Tiền cọc",
+        "Phân bổ máy",
+        "Bàn giao",
+        "Đang thuê",
+        "Nhận trả",
+        "Quyết toán"
+    };
+
+    var stage = status switch
+    {
+        "CHO_THANH_TOAN_COC" => 2,
+        "DA_KY" => 3,
+        "CHO_BAN_GIAO" => 4,
+        "DANG_THUE" => 5,
+        // Đã chốt quyết toán thì đang ở bước cuối dù khách chưa xác nhận đã nhận tiền
+        "CHO_HOAN_TRA" => ViewBag.DaChotQuyetToan as bool? == true ? 7 : 6,
+        "HOAN_THANH" => 7,
+        _ => 1
+    };
+
+    var statusText = status switch
+    {
+        "DANG_THUE" => "Đang thuê",
+        "DA_KY" => "Đã ký",
+        "CHO_BAN_GIAO" => "Chờ bàn giao",
+        "CHO_HOAN_TRA" => "Chờ hoàn trả",
+        "HOAN_THANH" => "Đã hoàn thành",
+        "CHO_THANH_TOAN_COC" => "Chờ thanh toán cọc",
+        _ => NhanHienThi.Ma(status)
+    };
+
+    var historyEvents =
+        new List<(DateTime Time, string Title, string Description)>();
+
+    if (Model.NgayKy.HasValue)
+    {
+        historyEvents.Add((
+            Model.NgayKy.Value,
+            "Ký hợp đồng",
+            "Hợp đồng " + Model.MaHopDong
+        ));
+    }
+
+    foreach (var item in details)
+    {
+        if (item.NgayGiaoThucTe.HasValue)
+        {
+            historyEvents.Add((
+                item.NgayGiaoThucTe.Value,
+                "Bàn giao thiết bị",
+                "Thiết bị: " + item.MaThietBi
+            ));
+        }
+
+        if (item.NgayNhanThucTe.HasValue)
+        {
+            historyEvents.Add((
+                item.NgayNhanThucTe.Value,
+                "Tiếp nhận hoàn trả thiết bị",
+                "Thiết bị: " + item.MaThietBi
+            ));
+        }
+    }
+
+    var orderedEvents = historyEvents
+        .OrderBy(x => x.Time)
+        .ToList();
 }
-<div class="contract-page" id="contract-page" data-id="@Model.MaHopDong" data-state="@Model.TrangThai" data-fetch="@Url.Action("Fetch","SnapLease")" data-send="@Url.Action("Send","SnapLease")">
- @Html.AntiForgeryToken()
- <div class="contract-heading">
-  <div><h1>Hợp đồng #@Model.MaHopDong <span class="contract-status @(isRenting?"contract-status-success":"")">@status.Replace("_", " ")</span></h1><p>Tạo ngày @Model.NgayKy?.ToString("dd/MM/yyyy HH:mm") · Theo dõi bàn giao, nhận trả và quyết toán</p></div>
-  <div class="contract-toolbar"><a class="btn btn-outline-primary btn-sm" asp-action="Index"><i class="bi bi-arrow-left"></i> Danh sách</a>
-  @if(signed){<a class="btn btn-outline-primary btn-sm" href="@Model.TepHopDongUrl" target="_blank" rel="noopener noreferrer"><i class="bi bi-file-earmark-pdf"></i> Xem hợp đồng</a>}
-  <button class="btn btn-primary btn-sm" type="button" data-contract-tab="payment"><i class="bi bi-wallet2"></i> Thanh toán</button></div>
- </div>
- <div class="contract-steps" aria-label="Quy trình hợp đồng">
- @for(var i=0;i<stages.Length;i++){<div class="contract-step @(i+1<stage?"completed":i+1==stage?"current":"pending")"><span class="contract-step-number">@(i+1)</span><div><strong>@stages[i]</strong><small>@(i==0?Model.NgayKy?.ToString("dd/MM HH:mm"):i==3 && latestHandover!=null?latestHandover.NgayGiaoThucTe?.ToString("dd/MM HH:mm"):i+1==stage?"Hiện tại":i+1<stage?"Đã qua":"Chưa thực hiện")</small></div></div>}
- </div>
- <div class="contract-summaries">
-  <article class="contract-card contract-summary"><i class="bi bi-person contract-icon"></i><div><small>Khách hàng</small><h3>@(Model.KhachThue?.HoTen ?? "Chưa có thông tin")</h3><p>@Model.KhachThue?.SoDienThoai</p><p>@Model.KhachThue?.Email</p></div></article>
-  <article class="contract-card contract-summary"><i class="bi bi-calendar3 contract-icon"></i><div><small>Thời gian thuê</small><p><span>Từ</span><b>@Model.ThoiGianBanGiao.ToString("dd/MM/yyyy HH:mm")</b></p><p><span>Đến</span><b>@Model.ThoiGianTraDuKien.ToString("dd/MM/yyyy HH:mm")</b></p><span class="contract-chip">@((Model.ThoiGianTraDuKien-DateTime.Now).TotalHours>0?"Chưa đến hạn trả":"Đã đến hoặc quá hạn")</span></div></article>
-  <article class="contract-card contract-summary"><i class="bi bi-cash-coin contract-icon"></i><div><small>Thanh toán</small><p>Tiền thuê <b>@Model.TongTien.ToString("N0") đ</b></p><p>Tiền cọc <b>@Model.TongTienCoc.ToString("N0") đ</b></p><p>Đã nhận cọc <b class="contract-positive">@paidDeposit.ToString("N0") đ</b></p><p>Phí phạt <b>@fineTotal.ToString("N0") đ</b></p></div></article>
-  <article class="contract-card contract-summary"><i class="bi bi-file-earmark-text contract-icon"></i><div><small>Tài liệu hợp đồng</small><h3>@(signed?"Đã có tệp hợp đồng":"Chưa có tệp PDF")</h3>@if(signed){<a class="contract-document-link" href="@Model.TepHopDongUrl" target="_blank" rel="noopener noreferrer"><i class="bi bi-file-earmark-pdf"></i> Xem tài liệu <i class="bi bi-box-arrow-up-right"></i></a>}<p>Mã: @Model.MaHopDong</p><p>Hình thức ký: @Model.HinhThucKy</p></div></article>
- </div>
- <div class="contract-tabs" role="tablist" aria-label="Các nghiệp vụ hợp đồng">
-  <button type="button" class="contract-tab active" data-tab="overview" role="tab" aria-selected="true"><i class="bi bi-grid"></i> Tổng quan</button>
-  <button type="button" class="contract-tab" data-tab="equipment" role="tab" aria-selected="false"><i class="bi bi-camera"></i> Thiết bị đã phân bổ</button>
-  <button type="button" class="contract-tab" data-tab="handover" role="tab" aria-selected="false"><i class="bi bi-box-arrow-up-right"></i> Bàn giao</button>
-  <button type="button" class="contract-tab" data-tab="return" role="tab" aria-selected="false"><i class="bi bi-box-arrow-in-down-left"></i> Nhận trả</button>
-  <button type="button" class="contract-tab" data-tab="payment" role="tab" aria-selected="false"><i class="bi bi-wallet2"></i> Thanh toán & phí phạt</button>
-  <button type="button" class="contract-tab" data-tab="history" role="tab" aria-selected="false"><i class="bi bi-clock-history"></i> Lịch sử</button>
- </div>
- <div class="contract-tab-content contract-card">
- <section data-panel="overview" role="tabpanel">
-  <div class="contract-overview">
-   <article class="contract-inner"><div class="contract-panel-title"><h2>Thông tin chung</h2><a class="contract-subtle-action" asp-action="Index"><i class="bi bi-list-ul"></i> Danh sách</a></div><dl class="contract-dl"><dt>Mã hợp đồng</dt><dd>@Model.MaHopDong</dd><dt>Mã đơn thuê</dt><dd>@Model.MaGioHang</dd><dt>Khách hàng</dt><dd>@Model.KhachThue?.HoTen</dd><dt>Số điện thoại</dt><dd>@Model.KhachThue?.SoDienThoai</dd><dt>Email</dt><dd>@Model.KhachThue?.Email</dd><dt>Ngày ký</dt><dd>@Model.NgayKy?.ToString("dd/MM/yyyy HH:mm")</dd><dt>Nhân viên phụ trách</dt><dd>@Model.MaNhanVien</dd></dl><div class="contract-note"><strong><i class="bi bi-journal-text"></i> Ghi chú</strong><p>Thông tin chi tiết về tình trạng bàn giao được ghi nhận trong tab Bàn giao và Nhận trả.</p></div></article>
-   <article class="contract-inner"><div class="contract-panel-title"><h2>Thiết bị đã phân bổ</h2><button type="button" class="contract-subtle-action" data-contract-tab="equipment"><i class="bi bi-arrow-left-right"></i> Quản lý thiết bị</button></div>
-   @if(!devices.Any()){<div class="contract-empty">Chưa có thiết bị vật lý được phân bổ.</div>}
-   @foreach(var tb in devices){<div class="contract-device contract-device-feature"><div class="contract-device-art"><i class="bi bi-camera"></i></div><div class="contract-device-copy"><strong>@(tb.DongMay?.TenDongMay ?? tb.MaDongMay)</strong><small>Dòng máy: @(tb.DongMay?.TenDongMay ?? tb.MaDongMay)</small><small>Serial: <b>@tb.SoSerial</b> · @tb.MaThietBi</small><span class="contract-chip">@tb.TrangThai.Replace("_"," ")</span></div></div>}
-   <div class="contract-accessory"><strong><i class="bi bi-clipboard-check"></i> Kiểm tra phụ kiện</strong><p>Đối chiếu danh sách phụ kiện và ảnh thực tế trong biên bản bàn giao.</p><button type="button" class="contract-subtle-action" data-contract-tab="handover">Xem biên bản bàn giao <i class="bi bi-arrow-right"></i></button></div></article>
-   <article class="contract-side-stack"><div class="contract-inner"><h2>Tình trạng hiện tại</h2><div class="contract-state-banner"><i class="bi bi-check-circle-fill"></i><div><strong>@(isRenting?"Thiết bị đang được khách hàng sử dụng":status.Replace("_"," "))</strong><small>Ngày trả dự kiến: @Model.ThoiGianTraDuKien.ToString("dd/MM/yyyy HH:mm")</small></div></div></div><div class="contract-inner"><h2>Nhân viên phụ trách</h2><div class="contract-staff"><span class="contract-staff-avatar"><i class="bi bi-person"></i></span><div><strong>@Model.MaNhanVien</strong><small>Nhân viên xử lý hợp đồng</small></div></div></div><div class="contract-inner"><h2>Hành động nhanh</h2><div class="contract-quick-actions"><button type="button" class="btn btn-outline-primary btn-sm" data-contract-tab="handover"><i class="bi bi-camera"></i> Bàn giao</button><button type="button" class="btn btn-outline-primary btn-sm" data-contract-tab="return"><i class="bi bi-box-arrow-in-down"></i> Nhận trả</button><button type="button" class="btn btn-outline-primary btn-sm" data-contract-tab="payment"><i class="bi bi-receipt"></i> Quyết toán</button></div></div></article>
-  </div>
-  <div class="contract-bottom-grid"><article class="contract-inner"><div class="contract-panel-title"><h2>Lịch sử hoạt động</h2><button type="button" class="contract-subtle-action" data-contract-tab="history">Xem tất cả <i class="bi bi-arrow-right"></i></button></div><div class="contract-timeline">@foreach(var d in details.Where(x=>x.NgayNhanThucTe.HasValue).OrderByDescending(x=>x.NgayNhanThucTe).Take(2)){<div class="contract-timeline-item"><time>@d.NgayNhanThucTe?.ToString("dd/MM/yyyy HH:mm")</time><span>Nhận trả thiết bị @d.MaThietBi</span></div>}@foreach(var d in details.Where(x=>x.NgayGiaoThucTe.HasValue).OrderByDescending(x=>x.NgayGiaoThucTe).Take(2)){<div class="contract-timeline-item"><time>@d.NgayGiaoThucTe?.ToString("dd/MM/yyyy HH:mm")</time><span>Bàn giao thiết bị @d.MaThietBi</span></div>}<div class="contract-timeline-item"><time>@Model.NgayKy?.ToString("dd/MM/yyyy HH:mm")</time><span>Ký hợp đồng @Model.MaHopDong</span></div></div></article><article class="contract-inner"><div class="contract-panel-title"><h2>Ảnh tình trạng thiết bị</h2><button type="button" class="contract-subtle-action" data-contract-tab="handover">Mở ảnh bàn giao <i class="bi bi-arrow-right"></i></button></div><div class="contract-photo-empty"><i class="bi bi-images"></i><p>Ảnh tình trạng được quản lý tại tab Bàn giao và Nhận trả. Chưa có API danh sách ảnh để hiển thị thư viện tại đây.</p></div></article></div>
- </section>
- <section data-panel="equipment" role="tabpanel" hidden><div class="contract-section-head"><h2>Thiết bị vật lý trong hợp đồng</h2><p>Phân bổ đúng dòng máy và kiểm tra lịch trống trước khi xác nhận.</p></div>
- @if(!devices.Any()){<p class="contract-empty">Chưa phân bổ thiết bị.</p>}
- @foreach(var tb in devices){<div class="contract-device"><i class="bi bi-camera"></i><div><strong>@(tb.DongMay?.TenDongMay ?? tb.MaDongMay)</strong><small>@tb.MaThietBi · Serial @tb.SoSerial · @tb.TinhTrang</small></div><span class="contract-chip">@tb.TrangThai.Replace("_"," ")</span></div>}
- <div class="contract-form-grid mt-3"><label>Danh sách thiết bị từ Backend<select id="contract-devices" class="form-select"><option value="">Bấm tải danh sách để chọn</option></select></label><div class="contract-action-row"><button type="button" class="btn btn-outline-primary" id="contract-load-devices">Tải thiết bị</button><button type="button" class="btn btn-primary" id="contract-assign" disabled>Phân bổ thiết bị</button></div></div><p class="contract-help" id="contract-assign-help">Chỉ cho phép phân bổ khi hợp đồng hợp lệ; Backend kiểm tra xung đột lịch và dòng máy.</p>
- </section>
- <section data-panel="handover" role="tabpanel" hidden><div class="contract-section-head"><h2>Bàn giao thiết bị</h2><p>Ghi nhận tình trạng thực tế và ảnh trước khi khách nhận máy.</p></div>
- <div class="contract-form-grid"><div class="contract-inner"><h3>Danh sách kiểm tra</h3>@foreach(var item in new[]{"Thân máy hoạt động bình thường","Ống kính không trầy xước","Pin, sạc và thẻ nhớ đầy đủ","Phụ kiện đã được kiểm đếm"}){<label class="contract-check"><input type="checkbox" class="contract-check-before"/> @item</label>}<label class="mt-3">Tình trạng trước bàn giao<textarea id="contract-before-note" class="form-control" rows="3" placeholder="Ghi rõ tình trạng thiết bị..."></textarea></label></div>
- <div class="contract-inner"><h3>Ảnh trước bàn giao</h3><label class="contract-drop"><i class="bi bi-cloud-arrow-up"></i><span>Chọn nhiều ảnh để xem trước</span><input type="file" id="contract-before-file" accept="image/*" multiple/></label><div class="contract-previews" id="contract-before-preview"></div><p class="contract-help">API hiện chỉ hỗ trợ lưu URL ảnh, chưa nhận trực tiếp tệp từ máy tính.</p><label>URL ảnh đã lưu trữ<input class="form-control" id="contract-before-url" type="url" placeholder="https://..."/></label><button type="button" class="btn btn-outline-primary mt-2" data-save-photo="BAN_GIAO">Lưu URL ảnh bàn giao</button></div></div>
- <div class="contract-action-row mt-3"><button type="button" class="btn btn-primary" id="contract-handover" @(status=="CHO_BAN_GIAO"?"":"disabled")>Xác nhận bàn giao</button></div>
- </section>
- <section data-panel="return" role="tabpanel" hidden><div class="contract-section-head"><h2>Nhận trả thiết bị</h2><p>Đối chiếu ảnh trước/sau, ghi nhận hư hỏng và xác nhận nhận lại.</p></div>
- <div class="contract-form-grid"><div class="contract-inner"><h3>Kiểm tra khi nhận trả</h3><label class="contract-check"><input type="checkbox" id="contract-damage"/> Thiết bị có hư hỏng</label><label class="mt-3">Tình trạng sau khi nhận<textarea id="contract-after-note" class="form-control" rows="3" placeholder="Mô tả tình trạng khi nhận trả..."></textarea></label><p class="contract-help">Ảnh trước bàn giao và lịch sử ảnh cần tải từ API biên bản nếu có endpoint tra cứu.</p></div><div class="contract-inner"><h3>Ảnh sau nhận trả</h3><label class="contract-drop"><i class="bi bi-cloud-arrow-up"></i><span>Chọn ảnh để xem trước</span><input type="file" id="contract-after-file" accept="image/*" multiple/></label><div class="contract-previews" id="contract-after-preview"></div><label>URL ảnh đã lưu trữ<input class="form-control" id="contract-after-url" type="url" placeholder="https://..."/></label><button type="button" class="btn btn-outline-primary mt-2" data-save-photo="NHAN_LAI">Lưu URL ảnh nhận trả</button></div></div><div class="contract-action-row mt-3"><button type="button" class="btn btn-primary" id="contract-return" @(status=="DANG_THUE"?"":"disabled")>Xác nhận nhận trả</button></div>
- </section>
- <section data-panel="payment" role="tabpanel" hidden><div class="contract-section-head"><h2>Thanh toán, phí phạt và quyết toán</h2><p>Giá trị từ dữ liệu hợp đồng và các phiếu phạt đang lưu.</p></div><div class="contract-form-grid"><div class="contract-inner"><div class="contract-money"><span>Tiền thuê</span><strong>@Model.TongTien.ToString("N0") đ</strong></div><div class="contract-money"><span>Tiền cọc dự kiến</span><strong>@Model.TongTienCoc.ToString("N0") đ</strong></div><div class="contract-money"><span>Cọc đã xác nhận</span><strong>@paidDeposit.ToString("N0") đ</strong></div><div class="contract-money"><span>Phí phạt chưa hủy</span><strong>@fineTotal.ToString("N0") đ</strong></div><div class="contract-money contract-total"><span>Tổng tiền thuê + phí phạt</span><strong>@((Model.TongTien+fineTotal).ToString("N0")) đ</strong></div><p class="contract-help">Số tiền hoàn cọc cuối cùng phải do API quyết toán xác nhận, không suy ra từ các số liệu trên.</p></div><div class="contract-inner"><h3>Giao dịch thanh toán</h3>
- @if(!payments.Any()){<p class="contract-empty">Chưa có giao dịch thanh toán.</p>}
- @foreach(var p in payments){<div class="contract-payment"><div><b>@p.LoaiThanhToan.Replace("_"," ")</b><small>@p.MaThanhToan · @p.PhuongThuc · @p.TrangThai</small></div><strong>@p.SoTien.ToString("N0") đ</strong></div>}
- <button type="button" class="btn btn-outline-primary mt-3" id="contract-load-payments">Kiểm tra tiền cọc qua API</button><div id="contract-payment-actions" class="mt-2"></div></div></div>
- @if(fines.Any()){<h3 class="mt-4">Phiếu phạt</h3><div class="table-responsive"><table class="table"><thead><tr><th>Mã</th><th>Lý do</th><th>Trạng thái</th><th class="text-end">Số tiền</th></tr></thead><tbody>@foreach(var p in fines){<tr><td>@p.MaPhieuPhat</td><td>@p.MoTa</td><td>@p.TrangThai</td><td class="text-end">@p.SoTien.ToString("N0") đ</td></tr>}</tbody></table></div>}
- <div class="contract-inner mt-3" id="settlement-panel"><h3><i class="bi bi-calculator"></i> Quyết toán từ Backend</h3><p class="contract-help">Số liệu do API tính, chỉ hoàn cọc khi hợp đồng đủ điều kiện.</p><button type="button" class="btn btn-outline-primary mb-3" id="contract-settlement-load">Tải bảng quyết toán</button><div id="contract-settlement-data" aria-live="polite"></div><div id="contract-refund-actions" class="mt-3" hidden><label class="form-label" for="contract-refund-method">Phương thức hoàn cọc</label><select id="contract-refund-method" class="form-select mb-2"><option value="TIEN_MAT">Tiền mặt</option><option value="CHUYEN_KHOAN">Chuyển khoản</option></select><label class="form-label" for="contract-refund-reference">Mã giao dịch (nếu có)</label><input class="form-control mb-2" id="contract-refund-reference" maxlength="100"/><label class="form-label" for="contract-refund-note">Nội dung hoàn cọc</label><input class="form-control mb-2" id="contract-refund-note" maxlength="500"/><button type="button" class="btn btn-primary" id="contract-refund-create">Lập giao dịch hoàn cọc</button></div><div id="contract-refund-confirm" class="mt-3"></div></div>
- </section>
- <section data-panel="history" role="tabpanel" hidden><div class="contract-section-head"><h2>Lịch sử nghiệp vụ</h2><p>Thông tin sự kiện có thể xác định từ dữ liệu hợp đồng và chi tiết bàn giao.</p></div><div class="contract-event"><time>@Model.NgayKy?.ToString("dd/MM/yyyy HH:mm")</time><span>Hợp đồng được ký</span></div>@foreach(var d in details){@if(d.NgayGiaoThucTe.HasValue){<div class="contract-event"><time>@d.NgayGiaoThucTe.Value.ToString("dd/MM/yyyy HH:mm")</time><span>Đã bàn giao @d.MaThietBi</span></div>}@if(d.NgayNhanThucTe.HasValue){<div class="contract-event"><time>@d.NgayNhanThucTe.Value.ToString("dd/MM/yyyy HH:mm")</time><span>Đã nhận trả @d.MaThietBi</span></div>}}<p class="contract-help">Nhật ký đầy đủ theo nhân viên cần endpoint audit riêng.</p></section>
- </div><div class="alert alert-info mt-3" id="contract-feedback" role="status" hidden></div>
+
+<div class="contract-page"
+     id="contract-page"
+     data-id="@Model.MaHopDong"
+     data-state="@Model.TrangThai"
+     data-fetch="@Url.Action("Fetch", "SnapLease")"
+     data-send="@Url.Action("Send", "SnapLease")"
+     data-upload="@Url.Action("UploadBienBan", "SnapLease")"
+     data-delete-photo="@Url.Action("XoaAnhBienBan", "SnapLease")">
+
+    @Html.AntiForgeryToken()
+
+    <!-- =====================================================
+         1. THANH TIẾN TRÌNH 7 BƯỚC
+         ===================================================== -->
+
+    <div class="contract-steps" aria-label="Quy trình hợp đồng">
+
+        @for (var i = 0; i < stages.Length; i++)
+        {
+            var stepNumber = i + 1;
+
+            // Khách có thể đặt cọc sau khi đã phân bổ máy, nên bước cọc dựa vào tiền đã nhận thật
+            var chuaNhanCoc = i == 1 && stepNumber < stage && paidDeposit <= 0;
+
+            var stepClass = chuaNhanCoc
+                ? "pending"
+                : stepNumber < stage
+                    ? "completed"
+                    : stepNumber == stage
+                        ? "current"
+                        : "pending";
+
+            var stepDescription =
+                chuaNhanCoc
+                    ? "Chưa nhận cọc"
+                : i == 1 && paidDeposit > 0
+                    ? "Đã nhận cọc"
+                : i == 0 && Model.NgayKy.HasValue
+                    ? Model.NgayKy.Value.ToString("dd/MM HH:mm")
+                    : i == 3 && latestHandover != null
+                        ? latestHandover.NgayGiaoThucTe?
+                            .ToString("dd/MM HH:mm")
+                        : stepNumber == stage
+                            ? "Hiện tại"
+                            : stepNumber < stage
+                                ? "Đã qua"
+                                : "Chưa thực hiện";
+
+            <div class="contract-step @stepClass">
+
+                <span class="contract-step-number">
+                    @stepNumber
+                </span>
+
+                <div class="contract-step-info">
+
+                    <strong>@stages[i]</strong>
+
+                    <small>@stepDescription</small>
+
+                </div>
+
+            </div>
+        }
+
+    </div>
+
+
+    <!-- =====================================================
+         2. BỐN THẺ THÔNG TIN HỢP ĐỒNG
+         ===================================================== -->
+
+    <div class="contract-summaries">
+
+        <!-- KHÁCH HÀNG -->
+
+        <article class="contract-card contract-summary">
+
+            <i class="bi bi-person contract-icon"></i>
+
+            <div>
+
+                <small>Khách hàng</small>
+
+                <h3>
+                    @(Model.KhachThue?.HoTen ?? "Chưa có thông tin")
+                </h3>
+
+                <p>
+                    <i class="bi bi-telephone"></i>
+                    @(Model.KhachThue?.SoDienThoai ?? "—")
+                </p>
+
+                <p>
+                    <i class="bi bi-envelope"></i>
+                    @(Model.KhachThue?.Email ?? "—")
+                </p>
+
+            </div>
+
+        </article>
+
+
+        <!-- THỜI GIAN THUÊ -->
+
+        <article class="contract-card contract-summary">
+
+            <i class="bi bi-calendar3 contract-icon"></i>
+
+            <div>
+
+                <small>Thời gian thuê</small>
+
+                <p>
+                    <span>Từ:</span>
+
+                    <b>
+                        @Model.ThoiGianBanGiao.ToString("dd/MM/yyyy HH:mm")
+                    </b>
+                </p>
+
+                <p>
+                    <span>Đến:</span>
+
+                    <b>
+                        @Model.ThoiGianTraDuKien.ToString("dd/MM/yyyy HH:mm")
+                    </b>
+                </p>
+
+                <span class="contract-chip">
+
+                    @if (status == "HOAN_THANH")
+                    {
+                        <text>Đã hoàn thành</text>
+                    }
+                    else if (status == "CHO_HOAN_TRA")
+                    {
+                        <text>Đã nhận lại máy</text>
+                    }
+                    else if (status == "DA_HUY")
+                    {
+                        <text>Đã hủy</text>
+                    }
+                    else if (Model.ThoiGianTraDuKien > DateTime.Now)
+                    {
+                        var daysLeft =
+                            (int)Math.Ceiling(
+                                (Model.ThoiGianTraDuKien - DateTime.Now)
+                                .TotalDays
+                            );
+
+                        <text>Còn @daysLeft ngày</text>
+                    }
+                    else
+                    {
+                        <text>Đã đến hoặc quá hạn</text>
+                    }
+
+                </span>
+
+            </div>
+
+        </article>
+
+
+        <!-- THANH TOÁN -->
+
+        <article class="contract-card contract-summary">
+
+            <i class="bi bi-cash-coin contract-icon"></i>
+
+            <div>
+
+                <small>Thanh toán</small>
+
+                <p>
+                    <span>Tiền thuê:</span>
+                    <b>@Model.TongTien.ToString("N0") đ</b>
+                </p>
+
+                <p>
+                    <span>Tiền cọc:</span>
+                    <b>@Model.TongTienCoc.ToString("N0") đ</b>
+                </p>
+
+                <p>
+                    <span>Đã nhận cọc:</span>
+
+                    <b class="contract-positive">
+                        @paidDeposit.ToString("N0") đ
+                    </b>
+                </p>
+
+                <p>
+                    <span>Phí gia hạn:</span>
+                    <b>@extensionFee.ToString("N0") đ</b>
+                </p>
+
+                <p>
+                    <span>Phí phạt:</span>
+                    <b>@fineTotal.ToString("N0") đ</b>
+                </p>
+
+            </div>
+
+        </article>
+
+
+        <!-- TÀI LIỆU -->
+
+        <article class="contract-card contract-summary">
+
+            <i class="bi bi-file-earmark-text contract-icon"></i>
+
+            <div>
+
+                <small>Tài liệu hợp đồng</small>
+
+                <p>
+                    <span>Mã hợp đồng:</span>
+                    <b>@Model.MaHopDong</b>
+                </p>
+
+                <p>
+                    <span>Hình thức ký:</span>
+                    <b>@NhanHienThi.Ma(Model.HinhThucKy)</b>
+                </p>
+
+                @if (signed)
+                {
+                    <a class="contract-document-link"
+                       href="@Url.Action("HopDongTep", "SnapLease", new { id = Model.MaHopDong })"
+                       target="_blank"
+                       rel="noopener noreferrer">
+
+                        <i class="bi bi-file-earmark-pdf"></i>
+                        Xem hợp đồng PDF
+
+                    </a>
+                }
+                else
+                {
+                    <span class="contract-chip">
+                        Khách chưa tải tệp PDF lên
+                    </span>
+                }
+
+                <a asp-controller="HopDongPdf"
+                   asp-action="Index"
+                   asp-route-id="@Model.MaHopDong"
+                   target="_blank"
+                   rel="noopener"
+                   class="btn btn-outline-primary btn-sm">
+                    <i class="bi bi-printer"></i>
+                    In hợp đồng
+                </a>
+
+            </div>
+
+        </article>
+
+    </div>
+
+
+    <!-- THAO TÁC TIẾP THEO THEO TRẠNG THÁI HỢP ĐỒNG -->
+    @{
+        var coCocCho = payments.Any(x => x.LoaiThanhToan == "TIEN_COC" && x.TrangThai == "CHO_THANH_TOAN");
+        var buocTiepTheo = status switch
+        {
+            "CHO_KY" => "Đang chờ khách ký hợp đồng",
+            "DA_KY" => "Bước tiếp theo: phân bổ thiết bị",
+            "CHO_BAN_GIAO" => "Bước tiếp theo: bàn giao thiết bị cho khách",
+            "DANG_THUE" => "Khách đang thuê, chờ nhận lại thiết bị",
+            "CHO_HOAN_TRA" => "Bước tiếp theo: kiểm tra thiết bị và quyết toán",
+            "HOAN_THANH" => "Hợp đồng đã hoàn thành",
+            "DA_HUY" => "Hợp đồng đã hủy",
+            _ => NhanHienThi.Ma(status)
+        };
+    }
+    <div class="sl-contract-actions">
+        <strong>@buocTiepTheo</strong>
+        <span class="sl-handover-confirm-pill @xnCss" title="@xnMoTa"><i class="bi @xnIcon"></i> @xnTieuDe</span>
+
+        @if (coCocCho)
+        {
+            <button type="button" class="btn btn-outline-primary btn-sm" data-contract-tab="payment">
+                <i class="bi bi-cash-coin"></i> Xác nhận tiền cọc
+            </button>
+        }
+        @if (status == "DA_KY")
+        {
+            <button type="button" class="btn btn-primary btn-sm" data-contract-tab="equipment">
+                <i class="bi bi-camera"></i> Phân bổ thiết bị
+            </button>
+        }
+        @if (status == "CHO_BAN_GIAO")
+        {
+            @if (isStaffOrAdmin && details.Any(x => !x.NgayGiaoThucTe.HasValue))
+            {
+                <button type="button" class="btn btn-outline-primary btn-sm" data-bs-toggle="modal" data-bs-target="#swapReserveModal">
+                    <i class="bi bi-arrow-left-right"></i> Đổi máy dự phòng
+                </button>
+            }
+            <button type="button" class="btn btn-primary btn-sm" data-contract-tab="equipment">
+                <i class="bi bi-box-arrow-up-right"></i> Bàn giao thiết bị
+            </button>
+        }
+        @if (status == "DANG_THUE")
+        {
+            <button type="button" class="btn btn-primary btn-sm" data-contract-tab="return">
+                <i class="bi bi-box-arrow-in-down-left"></i> Tiếp nhận hoàn trả
+            </button>
+        }
+        @if (status == "CHO_HOAN_TRA")
+        {
+            <button type="button" class="btn btn-outline-primary btn-sm" data-contract-tab="return">
+                <i class="bi bi-clipboard-check"></i> Kiểm tra, phiếu phạt
+            </button>
+            <button type="button" class="btn btn-primary btn-sm" data-contract-tab="payment">
+                <i class="bi bi-wallet2"></i> Quyết toán
+            </button>
+        }
+    </div>
+
+
+    <!-- =====================================================
+         3. THANH 6 TAB
+         ===================================================== -->
+
+    <div class="contract-tabs"
+         role="tablist"
+         aria-label="Nghiệp vụ hợp đồng">
+
+        <button type="button"
+                class="contract-tab active"
+                data-tab="overview"
+                role="tab"
+                aria-selected="true">
+
+            <i class="bi bi-grid"></i>
+            Tổng quan
+        </button>
+
+        <button type="button"
+                class="contract-tab"
+                data-tab="equipment"
+                role="tab"
+                aria-selected="false">
+
+            <i class="bi bi-truck"></i>
+            Thiết bị &amp; Bàn giao
+        </button>
+
+        <button type="button"
+                class="contract-tab"
+                data-tab="renewal"
+                role="tab"
+                aria-selected="false">
+
+            <i class="bi bi-calendar-plus"></i>
+            Gia hạn
+        </button>
+
+        <button type="button"
+                class="contract-tab"
+                data-tab="return"
+                role="tab"
+                aria-selected="false">
+
+            <i class="bi bi-box-arrow-in-down-left"></i>
+            Hoàn trả
+        </button>
+
+        <button type="button"
+                class="contract-tab"
+                data-tab="payment"
+                role="tab"
+                aria-selected="false">
+
+            <i class="bi bi-wallet2"></i>
+            Thanh toán &amp; Quyết toán
+        </button>
+
+        <button type="button"
+                class="contract-tab"
+                data-tab="history"
+                role="tab"
+                aria-selected="false">
+
+            <i class="bi bi-clock-history"></i>
+            Lịch sử xử lý
+        </button>
+
+    </div>
+
+
+    <!-- =====================================================
+         4. NỘI DUNG CÁC TAB
+         ===================================================== -->
+
+    <div class="contract-tab-content contract-card">
+
+
+        <!-- =================================================
+             TAB 1: TỔNG QUAN
+             ================================================= -->
+
+        <section data-panel="overview"
+                 role="tabpanel"
+                 class="sl-overview-panel">
+
+            <div class="sl-overview-grid">
+
+                <!-- THÔNG TIN HỢP ĐỒNG -->
+
+                <article class="sl-overview-box">
+
+                    <h2>
+                        <i class="bi bi-file-earmark-text"></i>
+                        Thông tin hợp đồng
+                    </h2>
+
+                    <dl class="sl-overview-facts">
+
+                        <dt>Mã hợp đồng</dt>
+                        <dd>@Model.MaHopDong</dd>
+
+                        <dt>Trạng thái</dt>
+
+                        <dd>
+                            <span class="sl-overview-badge">
+                                @statusText
+                            </span>
+                        </dd>
+
+                        <dt>Khách hàng</dt>
+                        <dd>
+                            @(Model.KhachThue?.HoTen ?? "—")
+                        </dd>
+
+                        <dt>Nhân viên phụ trách</dt>
+                        <dd>
+                            @(ViewBag.NhanVienPhuTrach as string ?? "Chưa phân công")
+                        </dd>
+
+                        <dt>Số điện thoại</dt>
+                        <dd>
+                            @(Model.KhachThue?.SoDienThoai ?? "—")
+                        </dd>
+
+                        <dt>Mã giỏ hàng</dt>
+                        <dd>@Model.MaGioHang</dd>
+
+                        <dt>Ngày ký</dt>
+
+                        <dd>
+                            @(Model.NgayKy?.ToString("dd/MM/yyyy")
+                                ?? "Chưa ký")
+                        </dd>
+
+                        <dt>Thời gian thuê</dt>
+
+                        <dd>
+                            @Model.ThoiGianBanGiao.ToString("dd/MM/yyyy")
+                            –
+                            @Model.ThoiGianTraDuKien.ToString("dd/MM/yyyy")
+                        </dd>
+
+                        <dt>Tổng tiền thuê</dt>
+                        <dd>@Model.TongTien.ToString("N0") đ</dd>
+
+                        <dt>Tiền cọc</dt>
+                        <dd>@Model.TongTienCoc.ToString("N0") đ</dd>
+
+                    </dl>
+
+                </article>
+
+
+                <!-- TÓM TẮT TÀI CHÍNH -->
+
+                <article class="sl-overview-box">
+
+                    <h2>
+                        <i class="bi bi-wallet2"></i>
+                        Tóm tắt tài chính
+                    </h2>
+
+                    <div class="sl-finance-row">
+
+                        <span>
+                            <i class="bi bi-cash-stack"></i>
+                            Tiền thuê
+                        </span>
+
+                        <strong>
+                            @Model.TongTien.ToString("N0") đ
+                        </strong>
+
+                    </div>
+
+                    <div class="sl-finance-row">
+
+                        <span>
+                            <i class="bi bi-calendar-plus"></i>
+                            Phí gia hạn
+                        </span>
+
+                        <strong>
+                            @extensionFee.ToString("N0") đ
+                        </strong>
+
+                    </div>
+
+                    <div class="sl-finance-row">
+
+                        <span>
+                            <i class="bi bi-exclamation-circle"></i>
+                            Phí phạt chưa hủy
+                        </span>
+
+                        <strong>
+                            @fineTotal.ToString("N0") đ
+                        </strong>
+
+                    </div>
+
+                    <div class="sl-finance-row">
+
+                        <span>
+                            <i class="bi bi-receipt"></i>
+                            Tổng tiền thuê, gia hạn và phí phạt
+                        </span>
+
+                        <strong>
+                            @((Model.TongTien + extensionFee + fineTotal).ToString("N0")) đ
+                        </strong>
+
+                    </div>
+
+                    <div class="sl-finance-row">
+
+                        <span>
+                            <i class="bi bi-wallet"></i>
+                            Tiền cọc đã thu
+                        </span>
+
+                        <strong>
+                            @paidDeposit.ToString("N0") đ
+                        </strong>
+
+                    </div>
+
+                    <div class="sl-finance-highlight">
+
+                        <span>Dự kiến hoàn cọc</span>
+
+                        <strong>
+                            @estimatedRefund.ToString("N0") đ
+                        </strong>
+
+                    </div>
+
+                    <p class="sl-overview-muted">
+                        Đã trừ tiền thuê chưa thu, phí gia hạn và phí phạt. Số tiền chính thức được xác định khi chốt quyết toán.
+                    </p>
+
+                </article>
+
+            </div>
+
+
+            <!-- GHI CHÚ -->
+
+            <article class="sl-overview-box sl-overview-note">
+
+                <h2>
+                    <i class="bi bi-journal-text"></i>
+                    Ghi chú
+                </h2>
+
+                <p>
+                    Thông tin tình trạng thiết bị và biên bản được
+                    quản lý tại tab Thiết bị &amp; Bàn giao và Hoàn trả.
+                </p>
+
+            </article>
+
+            <article class="sl-overview-box sl-overview-note" id="contract-cancel" hidden></article>
+
+            @if (signed)
+            {
+                <article class="sl-overview-box sl-overview-note">
+
+                    <h2>
+                        <i class="bi bi-file-earmark-pdf"></i>
+                        Hợp đồng gốc
+                    </h2>
+
+                    <iframe src="@Url.Action("HopDongTep", "SnapLease", new { id = Model.MaHopDong })"
+                            title="Tệp PDF hợp đồng @Model.MaHopDong"
+                            loading="lazy"
+                            style="width:100%;height:560px;border:1px solid #dce9ff;border-radius:10px"></iframe>
+
+                </article>
+            }
+
+        </section>
+
+
+        <!-- =================================================
+             TAB 2: THIẾT BỊ & BÀN GIAO
+             ================================================= -->
+
+        <section data-panel="equipment"
+                 role="tabpanel"
+                 hidden>
+
+            <!-- PHÂN BỔ THIẾT BỊ -->
+
+            <div class="sl-workflow-card">
+
+                <div class="sl-workflow-heading">
+
+                    <h2>
+                        <i class="bi bi-camera"></i>
+                        Phân bổ thiết bị
+                    </h2>
+
+                    @if (canHandover && isStaffOrAdmin &&
+                         details.Any(x => !x.NgayGiaoThucTe.HasValue))
+                    {
+                        <button type="button"
+                                class="btn btn-outline-primary"
+                                data-bs-toggle="modal"
+                                data-bs-target="#swapReserveModal">
+
+                            <i class="bi bi-arrow-left-right"></i>
+                            Đổi máy dự phòng
+
+                        </button>
+                    }
+
+                </div>
+
+                <div id="contract-allocate"></div>
+
+                <div class="table-responsive">
+
+                    <table class="table sl-workflow-table">
+
+                        <thead>
+                            <tr>
+                                <th>Thiết bị</th>
+                                <th>Serial</th>
+                                <th>Trạng thái</th>
+                                <th>Loại</th>
+                            </tr>
+                        </thead>
+
+                        <tbody>
+
+                            @if (!details.Any())
+                            {
+                                <tr>
+                                    <td colspan="4"
+                                        class="text-center text-muted py-4">
+
+                                        Chưa có thiết bị được phân bổ.
+
+                                    </td>
+                                </tr>
+                            }
+                            else
+                            {
+                                @foreach (var item in details)
+                                {
+                                    var device = devices.FirstOrDefault(
+                                        x => x.MaThietBi == item.MaThietBi
+                                    );
+
+                                    <tr>
+
+                                        <td>
+                                            <div class="sl-device-cell">
+
+                                                <span class="sl-device-icon">
+                                                    <i class="bi bi-camera-fill"></i>
+                                                </span>
+
+                                                <div>
+                                                    <strong>
+                                                        @item.MaThietBi
+                                                    </strong>
+
+                                                    <small>
+                                                        Thiết bị hợp đồng
+                                                    </small>
+                                                </div>
+
+                                            </div>
+                                        </td>
+
+                                        <td>
+                                            @(device?.SoSerial ?? "—")
+                                        </td>
+
+                                        <td>
+
+                                            @if (item.NgayNhanThucTe.HasValue)
+                                            {
+                                                <span class="sl-badge sl-badge-success">
+                                                    Đã nhận trả
+                                                </span>
+                                            }
+                                            else if (item.NgayGiaoThucTe.HasValue)
+                                            {
+                                                <span class="sl-badge sl-badge-success">
+                                                    Đã bàn giao
+                                                </span>
+                                            }
+                                            else
+                                            {
+                                                <span class="sl-badge sl-badge-warning">
+                                                    Chưa bàn giao
+                                                </span>
+                                            }
+
+                                        </td>
+
+                                        <td>Thiết bị phân bổ</td>
+
+                                    </tr>
+                                }
+                            }
+
+                        </tbody>
+
+                    </table>
+
+                </div>
+
+
+                <!-- THÔNG TIN PHÂN BỔ -->
+
+                <div class="sl-choice-grid">
+
+                    <div class="sl-choice-card">
+
+                        <i class="bi bi-box-seam"></i>
+
+                        <div>
+                            <strong>Thiết bị đã phân bổ</strong>
+
+                            <p>
+                                @allocatedCount thiết bị trong hợp đồng
+                            </p>
+                        </div>
+
+                    </div>
+
+                    <div class="sl-choice-card">
+
+                        <i class="bi bi-shield-check"></i>
+
+                        <div>
+                            <strong>Thiết bị đã bàn giao</strong>
+
+                            <p>
+                                @handedOverCount / @allocatedCount thiết bị
+                            </p>
+                        </div>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+
+            <!-- BIÊN BẢN BÀN GIAO -->
+
+            <div class="sl-workflow-card">
+
+                <div class="sl-workflow-heading">
+
+                    <h2>
+                        <i class="bi bi-clipboard-check"></i>
+                        Biên bản bàn giao
+                    </h2>
+
+                </div>
+
+                <div class="sl-handover-grid">
+
+                    <!-- ẢNH BÀN GIAO -->
+
+                    <div class="sl-handover-gallery"
+                         data-photo-upload="BAN_GIAO">
+                    </div>
+
+
+                    <!-- THÔNG TIN BÀN GIAO -->
+
+                    <div class="sl-handover-information">
+
+                        <div class="sl-info-item">
+
+                            <i class="bi bi-calendar-event"></i>
+
+                            <div>
+
+                                <strong>Ngày bàn giao</strong>
+
+                                <p>
+                                    @(latestHandover?.NgayGiaoThucTe
+                                        ?.ToString("dd/MM/yyyy HH:mm")
+                                        ?? "Chưa bàn giao")
+                                </p>
+
+                            </div>
+
+                        </div>
+
+                        <div class="sl-info-item">
+
+                            <i class="bi bi-camera"></i>
+
+                            <div>
+
+                                <strong>Thiết bị đã giao</strong>
+
+                                <p>
+                                    @handedOverCount / @allocatedCount
+                                </p>
+
+                            </div>
+
+                        </div>
+
+                        <div class="sl-info-item">
+
+                            <i class="bi bi-file-earmark-text"></i>
+
+                            <div>
+
+                                <strong>Hợp đồng</strong>
+
+                                <p>@Model.MaHopDong</p>
+
+                            </div>
+
+                        </div>
+
+                    </div>
+
+                </div>
+
+
+                <!-- XÁC NHẬN CỦA KHÁCH: chỉ hiển thị, không ảnh hưởng quy trình hợp đồng -->
+                <div class="sl-handover-confirm @xnCss" role="status">
+                    <i class="bi @xnIcon sl-handover-confirm-icon" aria-hidden="true"></i>
+                    <div class="sl-handover-confirm-text">
+                        <strong>@xnTieuDe</strong>
+                        <span>@xnMoTa</span>
+                    </div>
+                    @if (daBanGiao && !Model.DaXacNhanBanGiao)
+                    {
+                        <button type="button" class="btn btn-sm btn-outline-secondary" onclick="location.reload()">
+                            <i class="bi bi-arrow-clockwise"></i> Kiểm tra lại
+                        </button>
+                    }
+                </div>
+                <!-- KIỂM TRA TRƯỚC BÀN GIAO: chỉ hiện khi đang chờ bàn giao -->
+
+                @if (canHandover)
+                {
+                    <div class="sl-workflow-divider"></div>
+
+                    <h3 class="sl-workflow-subtitle">
+                        Kiểm tra trước bàn giao
+                    </h3>
+
+                    <!-- Danh sách kiểm tra của từng máy do contract-actions.js dựng theo loại thiết bị -->
+                    <div id="contract-handover-form" class="mt-3"></div>
+
+                    <div class="sl-workflow-actions">
+
+                        <button type="button"
+                                class="btn btn-primary"
+                                id="contract-handover">
+
+                            <i class="bi bi-check-circle"></i>
+                            Xác nhận bàn giao
+
+                        </button>
+
+                    </div>
+                }
+
+            </div>
+
+        </section>
+
+
+        <!-- =================================================
+             TAB 3: GIA HẠN
+             ================================================= -->
+
+        <section data-panel="renewal"
+                 role="tabpanel"
+                 hidden>
+
+            <!-- YÊU CẦU GIA HẠN -->
+
+            <div class="sl-workflow-card">
+
+                <div class="sl-workflow-heading">
+
+                    <h2>
+                        <i class="bi bi-calendar-plus"></i>
+                        Yêu cầu gia hạn từ khách
+                    </h2>
+
+                </div>
+
+                <div class="table-responsive">
+
+                    <table class="table sl-workflow-table">
+
+                        <thead>
+                            <tr>
+                                <th>Hợp đồng</th>
+                                <th>Ngày trả hiện tại</th>
+                                <th>Thời gian đề nghị</th>
+                                <th>Lý do</th>
+                                <th>Trạng thái</th>
+                            </tr>
+                        </thead>
+
+                        <tbody>
+
+                            @{
+                                var extensions = ViewBag.PhuLuc as List<PhuLuc> ?? new List<PhuLuc>();
+                            }
+
+                            @if (!extensions.Any())
+                            {
+                                <tr>
+
+                                    <td>
+                                        <strong>@Model.MaHopDong</strong>
+                                    </td>
+
+                                    <td>
+                                        @Model.ThoiGianTraDuKien.ToString("dd/MM/yyyy HH:mm")
+                                    </td>
+
+                                    <td colspan="3"
+                                        class="text-center text-muted">
+
+                                        Hợp đồng này chưa có yêu cầu gia hạn.
+
+                                    </td>
+
+                                </tr>
+                            }
+
+                            @foreach (var extension in extensions)
+                            {
+                                <tr>
+
+                                    <td>
+                                        <strong>@extension.MaPhuLuc</strong>
+                                    </td>
+
+                                    <td>
+                                        @Model.ThoiGianTraDuKien.ToString("dd/MM/yyyy HH:mm")
+                                    </td>
+
+                                    <td>
+                                        @extension.ThoiHanTraMoi.ToString("dd/MM/yyyy HH:mm")
+                                    </td>
+
+                                    <td>
+                                        @(string.IsNullOrWhiteSpace(extension.LyDoGiaHan) ? "—" : extension.LyDoGiaHan)
+                                    </td>
+
+                                    <td>
+                                        <a asp-controller="GiaHan"
+                                           asp-action="Details"
+                                           asp-route-id="@extension.MaPhuLuc">
+                                            @NhanHienThi.Ma(extension.TrangThai)
+                                        </a>
+                                        @{
+                                            var hanPhuLuc = extension.TrangThai == "CHO_KY" ? extension.HanKyUtc
+                                                : extension.TrangThai == "CHO_XAC_NHAN" ? extension.HanXuLyUtc : null;
+                                        }
+                                        @if (hanPhuLuc.HasValue)
+                                        {
+                                            <small class="d-block text-muted">
+                                                Tự hết hạn lúc @DateTime.SpecifyKind(hanPhuLuc.Value, DateTimeKind.Utc).ToLocalTime().ToString("dd/MM/yyyy HH:mm")
+                                            </small>
+                                        }
+                                    </td>
+
+                                </tr>
+                            }
+
+                        </tbody>
+
+                    </table>
+
+                </div>
+
+            </div>
+
+
+            <!-- XỬ LÝ GIA HẠN -->
+
+            <div class="sl-workflow-grid">
+
+                <div class="sl-workflow-card">
+
+                    <div class="sl-workflow-heading">
+
+                        <h2>
+                            <i class="bi bi-clipboard-check"></i>
+                            Xử lý yêu cầu gia hạn
+                        </h2>
+
+                    </div>
+
+                    <div class="sl-renewal-notice">
+
+                        <i class="bi bi-info-circle"></i>
+
+                        <div>
+
+                            <strong>
+                                Kiểm tra yêu cầu trước khi xử lý
+                            </strong>
+
+                            <p>
+                                Nhân viên cần xác định yêu cầu gia hạn,
+                                thời gian đề nghị và điều kiện xử lý
+                                trước khi phê duyệt hoặc từ chối.
+                            </p>
+
+                        </div>
+
+                    </div>
+
+                    <div class="sl-form-group">
+
+                        <label>Hợp đồng</label>
+
+                        <input class="form-control"
+                               value="@Model.MaHopDong"
+                               readonly />
+
+                    </div>
+
+                    <div class="sl-form-group">
+
+                        <label>Ngày trả hiện tại</label>
+
+                        <input class="form-control"
+                               value="@Model.ThoiGianTraDuKien.ToString("dd/MM/yyyy HH:mm")"
+                               readonly />
+
+                    </div>
+
+                    <div class="sl-workflow-actions">
+
+                        <a asp-controller="GiaHan"
+                           asp-action="Index"
+                           class="btn btn-primary">
+
+                            <i class="bi bi-arrow-right-circle"></i>
+                            Mở quản lý gia hạn
+
+                        </a>
+
+                    </div>
+
+                </div>
+
+
+                <!-- THÔNG TIN GIA HẠN -->
+
+                <div class="sl-workflow-card">
+
+                    <div class="sl-workflow-heading">
+
+                        <h2>
+                            <i class="bi bi-calendar-check"></i>
+                            Thông tin gia hạn
+                        </h2>
+
+                    </div>
+
+                    <div class="sl-renewal-info">
+
+                        <div class="sl-info-item">
+
+                            <i class="bi bi-calendar-event"></i>
+
+                            <div>
+
+                                <strong>
+                                    Ngày trả hiện tại
+                                </strong>
+
+                                <p>
+                                    @Model.ThoiGianTraDuKien.ToString(
+                                        "dd/MM/yyyy HH:mm"
+                                    )
+                                </p>
+
+                            </div>
+
+                        </div>
+
+                        <div class="sl-info-item">
+
+                            <i class="bi bi-cash-coin"></i>
+
+                            <div>
+
+                                <strong>
+                                    Phí gia hạn
+                                </strong>
+
+                                <p>
+                                    Xác định theo yêu cầu thực tế
+                                </p>
+
+                            </div>
+
+                        </div>
+
+                        <div class="sl-info-item">
+
+                            <i class="bi bi-shield-check"></i>
+
+                            <div>
+
+                                <strong>
+                                    Trạng thái xử lý
+                                </strong>
+
+                                <p>
+                                    Xem tại quản lý gia hạn
+                                </p>
+
+                            </div>
+
+                        </div>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+        </section>
+
+
+        <!-- =================================================
+             TAB 4: HOÀN TRẢ
+             ================================================= -->
+
+        <section data-panel="return"
+                 role="tabpanel"
+                 hidden>
+
+            <!-- TIẾP NHẬN THIẾT BỊ -->
+
+            <div class="sl-workflow-card">
+
+                <div class="sl-workflow-heading">
+
+                    <h2>
+                        <i class="bi bi-box-arrow-in-down-left"></i>
+                        Tiếp nhận hoàn trả thiết bị
+                    </h2>
+
+                </div>
+
+                <div class="table-responsive">
+
+                    <table class="table sl-workflow-table">
+
+                        <thead>
+                            <tr>
+                                <th>Thiết bị</th>
+                                <th>Serial</th>
+                                <th>Tình trạng</th>
+                                <th>Ghi chú</th>
+                            </tr>
+                        </thead>
+
+                        <tbody>
+
+                            @if (!details.Any())
+                            {
+                                <tr>
+                                    <td colspan="4"
+                                        class="text-center text-muted py-4">
+
+                                        Chưa có thiết bị.
+
+                                    </td>
+                                </tr>
+                            }
+                            else
+                            {
+                                @foreach (var item in details)
+                                {
+                                    var device = devices.FirstOrDefault(
+                                        x => x.MaThietBi == item.MaThietBi
+                                    );
+
+                                    <tr>
+
+                                        <td>
+
+                                            <div class="sl-device-cell">
+
+                                                <span class="sl-device-icon">
+                                                    <i class="bi bi-camera"></i>
+                                                </span>
+
+                                                <strong>
+                                                    @item.MaThietBi
+                                                </strong>
+
+                                            </div>
+
+                                        </td>
+
+                                        <td>
+                                            @(device?.SoSerial ?? "—")
+                                        </td>
+
+                                        <td>
+
+                                            @if (item.NgayNhanThucTe.HasValue)
+                                            {
+                                                <span class="sl-badge sl-badge-success">
+                                                    Đã nhận trả
+                                                </span>
+                                            }
+                                            else
+                                            {
+                                                <span class="sl-badge sl-badge-warning">
+                                                    Chưa nhận trả
+                                                </span>
+                                            }
+
+                                        </td>
+
+                                        <td>
+                                            @(item.NgayNhanThucTe?.ToString(
+                                                "dd/MM/yyyy HH:mm"
+                                            ) ?? "—")
+                                        </td>
+
+                                    </tr>
+                                }
+                            }
+
+                        </tbody>
+
+                    </table>
+
+                </div>
+
+                <div class="sl-return-summary">
+
+                    <i class="bi bi-check-circle"></i>
+
+                    Đã nhận lại @returnedCount / @allocatedCount thiết bị
+
+                </div>
+
+            </div>
+
+
+            <!-- THAO TÁC NHẬN TRẢ: do return-workflow.js dựng theo đúng bước của hồ sơ -->
+            @{
+                var bienBan = ViewBag.BienBanNhanTra as BienBanNhanTra;
+                var returnData = new
+                {
+                    id = Model.MaHopDong,
+                    trangThai = status,
+                    maCuaHang = Model.MaCuaHang,
+                    isAdmin = ViewBag.IsAdmin as bool? ?? false,
+                    phieuPhat = fines.Select(x => new { ma = x.MaPhieuPhat, maChiTiet = x.MaChiTietHopDong, loai = x.LoaiViPham, soTien = x.SoTien, moTa = x.MoTa, trangThai = x.TrangThai }),
+                    canPhanBo =(ViewBag.CanPhanBo as List<RentalCamera.ViewModels.PhanBoDongMayVM> ?? new())
+                        .Select(x => new { maDongMay = x.MaDongMay, tenDongMay = x.TenDongMay, soLuong = x.SoLuong, donGiaNgay = x.DonGiaNgay, anh = x.Anh }),
+                    soNgayThue = Math.Max(1, (int)Math.Ceiling((Model.ThoiGianTraDuKien - Model.ThoiGianBanGiao).TotalDays)),
+                    tenCuaHang = ViewBag.TenCuaHang as string,
+                    thanhToan = payments.Select(x => new { ma = x.MaThanhToan, loai = x.LoaiThanhToan, phuongThuc = x.PhuongThuc, trangThai = x.TrangThai, soTien = x.SoTien }),
+                    anh = (ViewBag.AnhBienBan as List<AnhBienBan> ?? new())
+                        .Select(x => new { ma = x.MaAnhBienBan, maChiTiet = x.MaChiTietHopDong, loai = x.Loai, url = RentalCamera.Controllers.SnapLeaseController.DuongDanHienThiAnh(x.DuongDanAnh), moTa = x.MoTa, coTheXoa = RentalCamera.Controllers.SnapLeaseController.CoTheXoaAnh(x.Loai, status) }),
+                    daChot = ViewBag.DaChotQuyetToan as bool? ?? false,
+                    denHanBaoTri = ViewBag.MayDenHanBaoTri as List<string> ?? new List<string>(),
+                    gioHen = Model.ThoiGianBanGiao.ToString("yyyy-MM-ddTHH:mm:ss.FFFFFFF"),
+                    quaGioHen = DateTime.Now >= Model.ThoiGianBanGiao.AddHours(2),
+                    thuThua = ViewBag.ThuThuaChuaHoan as decimal? ?? 0m,
+                    giaHanCho = (ViewBag.PhuLuc as List<PhuLuc> ?? new List<PhuLuc>())
+                        .Where(x => x.TrangThai is "CHO_XAC_NHAN" or "CHO_KY")
+                        .Select(x => new
+                        {
+                            ma = x.MaPhuLuc,
+                            trangThai = x.TrangThai,
+                            han = (x.TrangThai == "CHO_KY" ? x.HanKyUtc : x.HanXuLyUtc) is DateTime h
+                                ? DateTime.SpecifyKind(h, DateTimeKind.Utc).ToLocalTime().ToString("dd/MM/yyyy HH:mm")
+                                : null
+                        }),
+                    bienBan = bienBan == null ? null : new
+                    {
+                        thucNhanLuc = bienBan.ThucNhanLuc,
+                        ghiNhanLucUtc = bienBan.GhiNhanLucUtc,
+                        lyDoGhiNhanMuon = bienBan.LyDoGhiNhanMuon,
+                        kiemTraLucUtc = bienBan.KiemTraLucUtc,
+                        thucNhanLucTruocSua = bienBan.ThucNhanLucTruocSua,
+                        lyDoSuaThucNhan = bienBan.LyDoSuaThucNhan
+                    },
+                    thietBi = details.Select(x =>
+                    {
+                        var device = devices.FirstOrDefault(d => d.MaThietBi == x.MaThietBi);
+                        return new
+                        {
+                            maChiTiet = x.MaChiTietHopDong,
+                            maThietBi = x.MaThietBi,
+                            ten = device?.DongMay?.TenDongMay ?? x.MaThietBi,
+                            serial = device?.SoSerial ?? "",
+                            kiemTra = RentalCamera.Services.KiemTraBanGiao.DanhSach(device?.DongMay?.DanhMuc?.TenDanhMuc),
+                            daGiao = x.NgayGiaoThucTe.HasValue,
+                            tinhTrangGiao = x.TinhTrangLucGiao,
+                            tinhTrangNhan = x.TinhTrangLucNhan,
+                            coHuHong = x.CoHuHong,
+                            thieuPhuKien = x.ThieuPhuKien ?? false,
+                            tinhTrangPhuKien = x.TinhTrangPhuKien,
+                            ketQua = x.KetQuaKiemTra,
+                            loaiNgoaiLe = x.LoaiNgoaiLeNhanTra,
+                            lyDoNgoaiLe = x.LyDoNgoaiLeNhanTra
+                        };
+                    })
+                };
+            }
+
+            <div class="sl-workflow-card" id="return-workflow"></div>
+
+            <script type="application/json" id="return-workflow-data">@Html.Raw(JsonSerializer.Serialize(returnData))</script>
+
+
+            <!-- PHIẾU PHẠT -->
+
+            <div class="sl-workflow-card">
+
+                <div class="sl-workflow-heading">
+
+                    <h2>
+                        <i class="bi bi-exclamation-triangle"></i>
+                        Phiếu phạt của hợp đồng
+                    </h2>
+
+                </div>
+
+                <div id="contract-penalties"></div>
+
+            </div>
+
+
+            <!-- ẢNH MINH CHỨNG -->
+
+            <div class="sl-workflow-card">
+
+                <div class="sl-workflow-heading">
+
+                    <h2>
+                        <i class="bi bi-images"></i>
+                        Ảnh minh chứng nhận trả, hư hỏng
+                    </h2>
+
+                </div>
+
+                <div data-photo-upload="NHAN_LAI,HU_HONG"></div>
+
+            </div>
+
+        </section>
+
+
+        <!-- =================================================
+             TAB 5: THANH TOÁN & QUYẾT TOÁN
+             ================================================= -->
+
+        <section data-panel="payment"
+                 role="tabpanel"
+                 hidden>
+
+            <div class="sl-workflow-grid">
+
+                <!-- TỔNG HỢP CHI PHÍ -->
+
+                <div class="sl-workflow-card">
+
+                    <div class="sl-workflow-heading">
+
+                        <h2>
+                            <i class="bi bi-receipt"></i>
+                            Ước tính chi phí
+                        </h2>
+
+                    </div>
+
+                    <div class="sl-financial-row">
+
+                        <span>
+                            <i class="bi bi-cash-stack"></i>
+                            Tiền thuê
+                        </span>
+
+                        <strong>
+                            @Model.TongTien.ToString("N0") đ
+                        </strong>
+
+                    </div>
+
+                    <div class="sl-financial-row">
+
+                        <span>
+                            <i class="bi bi-calendar-plus"></i>
+                            Phí gia hạn
+                        </span>
+
+                        <strong>
+                            @extensionFee.ToString("N0") đ
+                        </strong>
+
+                    </div>
+
+                    <div class="sl-financial-row">
+
+                        <span>
+                            <i class="bi bi-exclamation-circle"></i>
+                            Tiền phạt
+                        </span>
+
+                        <strong>
+                            @fineTotal.ToString("N0") đ
+                        </strong>
+
+                    </div>
+
+                    <div class="sl-financial-row sl-financial-total">
+
+                        <span>Tổng tiền thuê, gia hạn và phí phạt</span>
+
+                        <strong>
+                            @((Model.TongTien + extensionFee + fineTotal).ToString("N0")) đ
+                        </strong>
+
+                    </div>
+
+                    <div class="sl-financial-row">
+
+                        <span>
+                            <i class="bi bi-wallet"></i>
+                            Tiền cọc đã thu
+                        </span>
+
+                        <strong>
+                            @paidDeposit.ToString("N0") đ
+                        </strong>
+
+                    </div>
+
+                    <div class="sl-financial-success">
+
+                        <span>
+                            <i class="bi bi-check-circle"></i>
+                            Dự kiến hoàn cọc
+                        </span>
+
+                        <strong>
+                            @estimatedRefund.ToString("N0") đ
+                        </strong>
+
+                    </div>
+
+
+                    @if (estimatedExtra > 0)
+                    {
+                        <div class="sl-financial-warning">
+
+                            <i class="bi bi-exclamation-triangle"></i>
+
+                            <div>
+
+                                <strong>
+                                    Khoản phải thu vượt tiền cọc
+                                </strong>
+
+                                <p>
+                                    Phần vượt cọc:
+                                    <b>
+                                        @estimatedExtra.ToString("N0") đ
+                                    </b>
+                                </p>
+
+                            </div>
+
+                        </div>
+                    }
+
+
+                    <div class="sl-financial-notice">
+
+                        <i class="bi bi-info-circle"></i>
+
+                        <div>
+
+                            <strong>
+                                Thông tin quyết toán
+                            </strong>
+
+                            <p>
+                                Tiền thuê chưa thu, phí gia hạn và phí phạt được trừ vào tiền cọc.
+                                Nếu vượt tiền cọc, khách cần trả thêm phần chênh lệch.
+                                Đây là số ước tính, chưa gồm phí trả trễ;
+                                số chính thức nằm ở mục Quyết toán và hoàn cọc.
+                            </p>
+
+                        </div>
+
+                    </div>
+
+                </div>
+
+
+                <!-- THANH TOÁN VÀ HOÀN CỌC -->
+
+                <div class="sl-workflow-card"
+                     id="settlement-panel">
+
+                    <div class="sl-workflow-heading">
+
+                        <h2>
+                            <i class="bi bi-wallet2"></i>
+                            Quyết toán và hoàn cọc
+                        </h2>
+
+                    </div>
+
+                    <div id="contract-settlement" aria-live="polite"></div>
+
+                </div>
+
+            </div>
+
+
+            <!-- GIAO DỊCH THANH TOÁN -->
+
+            <div class="sl-workflow-card">
+
+                <div class="sl-workflow-heading">
+
+                    <h2>
+                        <i class="bi bi-credit-card"></i>
+                        Giao dịch thanh toán
+                    </h2>
+
+                </div>
+
+                <div id="contract-payment-actions"
+                     class="mb-3">
+                </div>
+
+                <div class="table-responsive">
+
+                    <table class="table sl-workflow-table">
+
+                        <thead>
+                            <tr>
+                                <th>Mã giao dịch</th>
+                                <th>Loại</th>
+                                <th>Phương thức</th>
+                                <th>Trạng thái</th>
+                                <th class="text-end">Số tiền</th>
+                            </tr>
+                        </thead>
+
+                        <tbody>
+
+                            @if (!payments.Any())
+                            {
+                                <tr>
+                                    <td colspan="5"
+                                        class="text-center text-muted py-4">
+
+                                        Chưa có giao dịch thanh toán.
+
+                                    </td>
+                                </tr>
+                            }
+                            else
+                            {
+                                @foreach (var payment in payments)
+                                {
+                                    <tr>
+
+                                        <td>
+                                            @payment.MaThanhToan
+                                        </td>
+
+                                        <td>
+                                            @NhanHienThi.Ma(payment.LoaiThanhToan)
+                                        </td>
+
+                                        <td>
+                                            @NhanHienThi.Ma(payment.PhuongThuc)
+                                        </td>
+
+                                        <td>
+                                            <span class="sl-badge">
+                                                @NhanHienThi.Ma(payment.TrangThai)
+                                            </span>
+                                        </td>
+
+                                        <td class="text-end fw-bold">
+                                            @payment.SoTien.ToString("N0") đ
+                                        </td>
+
+                                    </tr>
+                                }
+                            }
+
+                        </tbody>
+
+                    </table>
+
+                </div>
+
+            </div>
+
+
+            <!-- PHIẾU PHẠT -->
+
+            <div class="sl-workflow-card">
+
+                <div class="sl-workflow-heading">
+
+                    <h2>
+                        <i class="bi bi-exclamation-circle"></i>
+                        Phiếu phạt (nếu có)
+                    </h2>
+
+                </div>
+
+                <div class="table-responsive">
+
+                    <table class="table sl-workflow-table">
+
+                        <thead>
+                            <tr>
+                                <th>Mã phiếu</th>
+                                <th>Lý do</th>
+                                <th>Trạng thái</th>
+                                <th class="text-end">Số tiền</th>
+                            </tr>
+                        </thead>
+
+                        <tbody>
+
+                            @if (!fines.Any())
+                            {
+                                <tr>
+                                    <td colspan="4"
+                                        class="text-center text-muted py-3">
+
+                                        Không có phiếu phạt.
+
+                                    </td>
+                                </tr>
+                            }
+                            else
+                            {
+                                @foreach (var fine in fines)
+                                {
+                                    <tr>
+
+                                        <td>
+                                            @fine.MaPhieuPhat
+                                        </td>
+
+                                        <td>
+                                            @fine.MoTa
+                                        </td>
+
+                                        <td>
+                                            @NhanHienThi.Ma(fine.TrangThai)
+                                        </td>
+
+                                        <td class="text-end fw-bold">
+                                            @fine.SoTien.ToString("N0") đ
+                                        </td>
+
+                                    </tr>
+                                }
+                            }
+
+                        </tbody>
+
+                    </table>
+
+                </div>
+
+            </div>
+
+        </section>
+
+
+        <!-- =================================================
+             TAB 6: LỊCH SỬ XỬ LÝ
+             ================================================= -->
+
+        <section data-panel="history"
+                 role="tabpanel"
+                 hidden>
+
+            <div class="sl-workflow-card">
+
+                <div class="sl-workflow-heading">
+
+                    <h2>
+                        <i class="bi bi-clock-history"></i>
+                        Lịch sử xử lý hợp đồng
+                    </h2>
+
+                </div>
+
+                @if (!orderedEvents.Any())
+                {
+                    <div class="sl-empty-state">
+
+                        <i class="bi bi-clock-history"></i>
+
+                        <p>
+                            Chưa có sự kiện được ghi nhận.
+                        </p>
+
+                    </div>
+                }
+                else
+                {
+                    <div class="sl-timeline">
+
+                        @foreach (var item in orderedEvents)
+                        {
+                            <div class="sl-timeline-item">
+
+                                <span class="sl-timeline-marker"></span>
+
+                                <time>
+                                    @item.Time.ToString("dd/MM/yyyy HH:mm")
+                                </time>
+
+                                <div class="sl-timeline-content">
+
+                                    <strong>
+                                        @item.Title
+                                    </strong>
+
+                                    <p>
+                                        @item.Description
+                                    </p>
+
+                                </div>
+
+                            </div>
+                        }
+
+                    </div>
+                }
+
+                <div class="sl-timeline-note">
+
+                    <i class="bi bi-info-circle"></i>
+
+                    <span>
+                        Lịch sử hiển thị các mốc ký, bàn giao và nhận trả đã được ghi nhận trong hợp đồng.
+                    </span>
+
+                </div>
+
+            </div>
+
+        </section>
+
+    </div>
+
+
+    <!-- THÔNG BÁO NGHIỆP VỤ -->
+
+    <div class="alert alert-info mt-3"
+         id="contract-feedback"
+         role="status"
+         hidden>
+    </div>
+
 </div>
-@section Scripts { <script src="~/js/contract-details.js" asp-append-version="true" defer></script> }
+
+
+<!-- =====================================================
+     MODAL ĐỔI MÁY DỰ PHÒNG
+     ===================================================== -->
+
+@if (canHandover && isStaffOrAdmin &&
+     details.Any(x => !x.NgayGiaoThucTe.HasValue))
+{
+    <div class="modal fade"
+         id="swapReserveModal"
+         tabindex="-1"
+         aria-hidden="true">
+
+        <div class="modal-dialog modal-dialog-centered">
+
+            <div class="modal-content">
+
+                <div class="modal-header">
+
+                    <h5 class="modal-title">
+                        Đổi sang máy dự phòng
+                    </h5>
+
+                    <button type="button"
+                            class="btn-close"
+                            data-bs-dismiss="modal"
+                            aria-label="Đóng">
+                    </button>
+
+                </div>
+
+                <form id="swapReserveForm">
+
+                    <div class="modal-body">
+
+                        <label class="form-label">
+                            Thiết bị trong hợp đồng
+                        </label>
+
+                        <select class="form-select mb-3"
+                                id="swapDetailId"
+                                required>
+
+                            @foreach (var d in details.Where(
+                                x => !x.NgayGiaoThucTe.HasValue))
+                            {
+                                var device = devices.FirstOrDefault(
+                                    x => x.MaThietBi == d.MaThietBi
+                                );
+
+                                <option value="@d.MaChiTietHopDong">
+                                    @(device?.SoSerial ?? d.MaThietBi)
+                                </option>
+                            }
+
+                        </select>
+
+                        <label class="form-label">
+                            Trạng thái máy cũ
+                        </label>
+
+                        <select class="form-select mb-3"
+                                id="swapOldStatus">
+
+                            <option value="HONG">
+                                Hỏng
+                            </option>
+
+                            <option value="BAO_TRI">
+                                Bảo trì
+                            </option>
+
+                        </select>
+
+                        <label class="form-label">
+                            Tình trạng thực tế
+                        </label>
+
+                        <select class="form-select mb-3" id="swapCondition" required>
+                            <option value="">-- Chọn tình trạng --</option>
+                            <option>Máy không khởi động</option>
+                            <option>Lỗi màn hình</option>
+                            <option>Lỗi lấy nét hoặc ống kính</option>
+                            <option>Lỗi pin hoặc nguồn</option>
+                            <option>Hư hỏng vỏ máy</option>
+                            <option>Cần kiểm tra thêm</option>
+                        </select>
+
+                        <label class="form-label">
+                            Lý do đổi
+                        </label>
+
+                        <select class="form-select" id="swapReason" required>
+                            <option value="">-- Chọn lý do --</option>
+                            <option>Máy lỗi khi kiểm tra trước bàn giao</option>
+                            <option>Khách báo máy lỗi trong thời gian thuê</option>
+                            <option>Máy bị hư hỏng ngoài ý muốn</option>
+                            <option>Máy chưa thu hồi kịp từ lượt thuê trước</option>
+                        </select>
+
+                        <div class="small text-muted mt-2">
+                            Hệ thống tự chọn máy dự phòng đủ điều kiện cùng dòng máy, cùng chi nhánh.
+                        </div>
+
+                        <div id="swapMessage"
+                             class="small mt-2"
+                             role="alert">
+                        </div>
+
+                    </div>
+
+                    <div class="modal-footer">
+
+                        <button type="button"
+                                class="btn btn-outline-secondary"
+                                data-bs-dismiss="modal">
+
+                            Hủy
+
+                        </button>
+
+                        <button type="submit"
+                                class="btn btn-primary">
+
+                            Xác nhận đổi máy
+
+                        </button>
+
+                    </div>
+
+                </form>
+
+            </div>
+
+        </div>
+
+    </div>
+}
+
+
+@section Scripts
+{
+    <script src="~/js/contract-details.js"
+            asp-append-version="true"
+            defer></script>
+
+    <script src="~/js/return-workflow.js"
+            asp-append-version="true"
+            defer></script>
+
+    <script src="~/js/contract-actions.js"
+            asp-append-version="true"
+            defer></script>
+
+    <script>
+        document.getElementById('swapReserveForm')
+            ?.addEventListener('submit', async function (e) {
+
+                e.preventDefault();
+
+                const form = this;
+                const button = form.querySelector('[type=submit]');
+                const message = document.getElementById('swapMessage');
+
+                button.disabled = true;
+                message.textContent = 'Đang xử lý...';
+
+                const contractId = @Html.Raw(
+                    JsonSerializer.Serialize(Model.MaHopDong)
+                );
+
+                const detailId =
+                    document.getElementById('swapDetailId').value;
+
+                const path =
+                    'api/hop-dong/' +
+                    encodeURIComponent(contractId) +
+                    '/thiet-bi/' +
+                    encodeURIComponent(detailId) +
+                    '/thay-du-phong';
+
+                const payload = {
+                    trangThaiThietBiCu:
+                        document.getElementById('swapOldStatus').value,
+
+                    tinhTrangThietBiCu:
+                        document.getElementById('swapCondition').value,
+
+                    lyDo:
+                        document.getElementById('swapReason').value
+                };
+
+                const body = new URLSearchParams({
+                    path: path,
+                    method: 'POST',
+                    payload: JSON.stringify(payload)
+                });
+
+                const page = document.getElementById('contract-page');
+
+                const token = page.querySelector(
+                    'input[name="__RequestVerificationToken"]'
+                )?.value;
+
+                try {
+
+                    const response = await fetch(page.dataset.send, {
+
+                        method: 'POST',
+
+                        headers: {
+                            'Content-Type':
+                                'application/x-www-form-urlencoded',
+
+                            'RequestVerificationToken':
+                                token || ''
+                        },
+
+                        body: body
+                    });
+
+                    const data = await response.json();
+
+                    if (!response.ok) {
+                        throw new Error(
+                            data.loi ||
+                            data.title ||
+                            'Không thể đổi máy'
+                        );
+                    }
+
+                    sessionStorage.setItem('contractActionDone',
+                        JSON.stringify({ text: 'Đã đổi sang máy dự phòng.', tab: 'overview' }));
+                    location.reload();
+
+                }
+                catch (error) {
+
+                    message.textContent = error.message;
+                    message.className = 'small mt-2 text-danger';
+
+                    button.disabled = false;
+                }
+
+            });
+    </script>
+}

@@ -1,4 +1,4 @@
-@model RentalCamera.Models.CuaHang
+﻿@model RentalCamera.Models.CuaHang
 
 @{
     ViewData["Title"] = "Sửa chi nhánh";
@@ -188,9 +188,10 @@
                 <!-- MÃ CHI NHÁNH -->
                 <div class="branch-edit-field">
 
-                    <label>Mã chi nhánh</label>
+                    <label for="branch-code">Mã chi nhánh</label>
 
                     <input type="text"
+                           id="branch-code"
                            value="@Model.MaCuaHang"
                            class="form-control"
                            disabled />
@@ -277,11 +278,11 @@
                             Hoạt động
                         </option>
 
-                        <option value="TAM_NGUNG">
+                        <option value="TAM_KHOA">
                             Tạm ngừng
                         </option>
 
-                        <option value="NGUNG_HOAT_DONG">
+                        <option value="TAM_KHOA">
                             Ngừng hoạt động
                         </option>
 
@@ -296,7 +297,7 @@
                 <div class="branch-edit-field full">
 
                     <label asp-for="MoTa">
-                        Mô tả
+                        Mô tả <span class="text-muted small">(không bắt buộc)</span>
                     </label>
 
                     <textarea asp-for="MoTa"

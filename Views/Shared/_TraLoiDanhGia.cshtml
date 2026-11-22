@@ -1,0 +1,47 @@
+﻿@model (string MaDanhGia, RentalCamera.Services.PhanHoiDanhGia? PhanHoi, string ReturnUrl)
+@{
+    var ph = Model.PhanHoi;
+}
+<div class="review-reply mt-2">
+    @if (ph != null)
+    {
+        <div class="review-reply-box border-start border-3 border-primary ps-2 py-1 mb-1">
+            <div class="small fw-semibold">Cửa hàng trả lời</div>
+            <div class="small" style="white-space:pre-line">@ph.NoiDung</div>
+            <div class="small text-muted">
+                @ph.NguoiTraLoi · @ph.TraLoiLuc.ToString("dd/MM/yyyy HH:mm")@if (ph.SuaLuc != null) { <span> · đã sửa @ph.SuaLuc.Value.ToString("dd/MM/yyyy HH:mm")</span> }
+            </div>
+        </div>
+    }
+    <details>
+        <summary class="small text-primary" style="cursor:pointer">@(ph == null ? "Trả lời" : "Sửa câu trả lời")</summary>
+        <form asp-controller="DanhGia" asp-action="TraLoi" method="post" class="mt-1">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="id" value="@Model.MaDanhGia" />
+            <input type="hidden" name="returnUrl" value="@Model.ReturnUrl" />
+            <select class="form-select form-select-sm mb-1" aria-label="Chọn mẫu trả lời"
+                    onchange="if(this.value){var t=this.form.querySelector('textarea[name=noiDung]'); t.value=this.value; t.focus();}">
+                <option value="">-- Chọn mẫu trả lời (có thể sửa lại) --</option>
+                <option>Cảm ơn bạn đã tin tưởng thuê thiết bị tại SnapLease. Hẹn gặp lại bạn ở lần thuê tiếp theo!</option>
+                <option>Cảm ơn bạn đã góp ý. Cửa hàng sẽ kiểm tra lại thiết bị và cải thiện chất lượng dịch vụ.</option>
+                <option>SnapLease rất tiếc vì trải nghiệm chưa tốt của bạn. Cửa hàng sẽ liên hệ để hỗ trợ bạn sớm nhất.</option>
+                <option>Cảm ơn bạn đã đánh giá. Chúc bạn có nhiều bức ảnh đẹp cùng thiết bị đã thuê!</option>
+            </select>
+            <textarea name="noiDung" class="form-control form-control-sm" rows="3" maxlength="@RentalCamera.Services.PhanHoiDanhGiaStore.DoDaiToiDa"
+                      required aria-label="Nội dung trả lời đánh giá @Model.MaDanhGia" placeholder="Nội dung trả lời khách">@ph?.NoiDung</textarea>
+            <div class="d-flex gap-2 mt-1">
+                <button type="submit" class="btn btn-sm btn-primary">@(ph == null ? "Gửi trả lời" : "Lưu")</button>
+            </div>
+        </form>
+        @if (ph != null)
+        {
+            <form asp-controller="DanhGia" asp-action="XoaTraLoi" method="post" class="mt-1"
+                  data-confirm="Xóa câu trả lời này?">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="id" value="@Model.MaDanhGia" />
+                <input type="hidden" name="returnUrl" value="@Model.ReturnUrl" />
+                <button type="submit" class="btn btn-sm btn-outline-danger">Xóa câu trả lời</button>
+            </form>
+        }
+    </details>
+</div>

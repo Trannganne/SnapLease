@@ -1,0 +1,193 @@
+﻿@model DanhMucVM
+@{
+    ViewData["Title"] = "Danh mục & dòng máy";
+    var tab = ViewBag.Tab as string ?? "dong-may";
+    var tabs = new[] { ("dong-may", "Dòng máy", Model.DongMay.Count), ("danh-muc", "Danh mục", Model.DanhMuc.Count), ("thuong-hieu", "Thương hiệu", Model.ThuongHieu.Count), ("danh-gia", "Đánh giá", Model.DanhGia.Count) };
+}
+
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <p class="mb-0 text-muted">Quản lý danh mục, thương hiệu, dòng máy và kiểm duyệt đánh giá của khách.</p>
+    <a class="btn btn-outline-primary" asp-controller="ThietBi" asp-action="Index"><i class="bi bi-arrow-left"></i> Về Thiết bị</a>
+</div>
+
+<ul class="nav nav-tabs mb-3">
+    @foreach (var (key, label, count) in tabs)
+    {
+        <li class="nav-item">
+            <a class="nav-link @(tab == key ? "active" : "")" aria-current="@(tab == key ? "page" : null)" asp-action="Index" asp-route-tab="@key">@label (@count)</a>
+        </li>
+    }
+</ul>
+
+@if (tab == "dong-may")
+{
+    <section class="panel mb-3">
+        <details>
+            <summary class="fw-semibold">Thêm dòng máy</summary>
+            <form asp-action="LuuDongMay" method="post" class="row g-2 mt-1">
+                @Html.AntiForgeryToken()
+                @await Html.PartialAsync("_FormDongMay", new DongMayFormVM { Prefix = "moi", DanhMuc = Model.DanhMuc, ThuongHieu = Model.ThuongHieu, HoTroGiamTheoThoiGian = Model.HoTroGiamTheoThoiGian })
+                <div class="col-12"><button class="btn btn-primary" type="submit">Thêm dòng máy</button></div>
+            </form>
+        </details>
+    </section>
+    <section class="panel table-responsive">
+        <table class="table align-middle">
+            <thead><tr><th>Dòng máy</th><th>Danh mục</th><th>Thương hiệu</th><th class="text-end">Giá/ngày</th><th class="text-end">Tiền cọc</th><th class="text-end">Giảm</th><th class="text-end">Số máy</th><th>Thao tác</th></tr></thead>
+            <tbody>
+                @foreach (var x in Model.DongMay)
+                {
+                    var giam = Model.GiamGia.GetValueOrDefault(x.MaDongMay);
+                    <tr>
+                        <td><strong>@x.TenDongMay</strong><small class="d-block text-muted">@x.MaDongMay</small></td>
+                        <td>@x.DanhMuc?.TenDanhMuc</td>
+                        <td>@x.ThuongHieu?.TenThuongHieu</td>
+                        <td class="text-end text-nowrap">@x.GiaThueNgay.ToString("N0") đ</td>
+                        <td class="text-end text-nowrap">@x.TienCoc.ToString("N0") đ</td>
+                        <td class="text-end" style="min-width:10rem">@RentalCamera.Services.GiamGiaDongMay.HienThi(x, giam)<small class="d-block text-muted">@giam?.MoTaThoiGian()</small></td>
+                        <td class="text-end">@Model.SoThietBi.GetValueOrDefault(x.MaDongMay)</td>
+                        <td class="text-nowrap">
+                            <a class="btn btn-outline-primary btn-sm" asp-controller="ThietBi" asp-action="DongMay" asp-route-id="@x.MaDongMay"><i class="bi bi-eye"></i> Xem</a>
+                            <button class="btn btn-outline-primary btn-sm" type="button" data-bs-toggle="collapse" data-bs-target="#sua-@x.MaDongMay" aria-expanded="false">Sửa</button>
+                        </td>
+                    </tr>
+                    <tr class="collapse" id="sua-@x.MaDongMay">
+                        <td colspan="8">
+                            <form asp-action="LuuDongMay" method="post" class="row g-2">
+                                @Html.AntiForgeryToken()
+                                <input type="hidden" name="id" value="@x.MaDongMay" />
+                                @await Html.PartialAsync("_FormDongMay", new DongMayFormVM { Prefix = x.MaDongMay, Dong = x, DanhMuc = Model.DanhMuc, ThuongHieu = Model.ThuongHieu, Giam = giam, HoTroGiamTheoThoiGian = Model.HoTroGiamTheoThoiGian })
+                                <div class="col-12"><button class="btn btn-primary btn-sm" type="submit">Lưu dòng máy</button></div>
+                            </form>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </section>
+    <p class="small text-muted mt-2">Giá thuộc dòng máy nên áp dụng cho mọi thiết bị cùng dòng ở mọi chi nhánh. Thêm máy thật tại trang Thêm thiết bị.</p>
+}
+else if (tab == "danh-muc")
+{
+    <section class="panel mb-3">
+        <form asp-action="LuuDanhMuc" method="post" class="row g-2 align-items-end">
+            @Html.AntiForgeryToken()
+            <div class="col-md-4"><label class="form-label" for="dm-ten">Tên danh mục</label><input id="dm-ten" name="tenDanhMuc" class="form-control" maxlength="150" required /></div>
+            <div class="col-md-6"><label class="form-label" for="dm-mota">Mô tả <span class="text-muted small">(không bắt buộc)</span></label><input id="dm-mota" name="moTa" class="form-control" /></div>
+            <div class="col-md-2"><button class="btn btn-primary w-100" type="submit">Thêm danh mục</button></div>
+        </form>
+    </section>
+    <section class="panel table-responsive">
+        <table class="table align-middle">
+            <thead><tr><th>Tên danh mục</th><th>Mô tả</th><th>Trạng thái</th><th>Lưu</th></tr></thead>
+            <tbody>
+                @foreach (var x in Model.DanhMuc)
+                {
+                    <tr>
+                        <td colspan="4" class="p-0">
+                            <form asp-action="LuuDanhMuc" method="post" class="row g-2 align-items-center m-0 py-2">
+                                @Html.AntiForgeryToken()
+                                <input type="hidden" name="id" value="@x.MaDanhMuc" />
+                                <div class="col-md-4"><input name="tenDanhMuc" value="@x.TenDanhMuc" class="form-control" aria-label="Tên danh mục @x.MaDanhMuc" required /></div>
+                                <div class="col-md-4"><input name="moTa" value="@x.MoTa" class="form-control" aria-label="Mô tả @x.MaDanhMuc" /></div>
+                                <div class="col-md-2">
+                                    <select name="trangThai" class="form-select" aria-label="Trạng thái @x.MaDanhMuc">
+                                        @foreach (var s in new[] { "HOAT_DONG", "TAM_AN" })
+                                        {
+                                            <option value="@s" selected="@(s == x.TrangThai)">@NhanHienThi.Ma(s)</option>
+                                        }
+                                    </select>
+                                </div>
+                                <div class="col-md-2"><button class="btn btn-outline-primary btn-sm" type="submit">Lưu</button></div>
+                            </form>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </section>
+}
+else if (tab == "thuong-hieu")
+{
+    <section class="panel mb-3">
+        <form asp-action="LuuThuongHieu" method="post" class="row g-2 align-items-end">
+            @Html.AntiForgeryToken()
+            <div class="col-md-5"><label class="form-label" for="th-ten">Tên thương hiệu</label><input id="th-ten" name="tenThuongHieu" class="form-control" maxlength="150" required /></div>
+            <div class="col-md-5"><label class="form-label" for="th-qg">Quốc gia</label><input id="th-qg" name="quocGia" class="form-control" /></div>
+            <div class="col-md-2"><button class="btn btn-primary w-100" type="submit">Thêm thương hiệu</button></div>
+        </form>
+    </section>
+    <section class="panel table-responsive">
+        <table class="table align-middle">
+            <thead><tr><th>Tên thương hiệu</th><th>Quốc gia</th><th>Lưu</th></tr></thead>
+            <tbody>
+                @foreach (var x in Model.ThuongHieu)
+                {
+                    <tr>
+                        <td colspan="3" class="p-0">
+                            <form asp-action="LuuThuongHieu" method="post" class="row g-2 align-items-center m-0 py-2">
+                                @Html.AntiForgeryToken()
+                                <input type="hidden" name="id" value="@x.MaThuongHieu" />
+                                <div class="col-md-5"><input name="tenThuongHieu" value="@x.TenThuongHieu" class="form-control" aria-label="Tên thương hiệu @x.MaThuongHieu" required /></div>
+                                <div class="col-md-5"><input name="quocGia" value="@x.QuocGia" class="form-control" aria-label="Quốc gia @x.MaThuongHieu" /></div>
+                                <div class="col-md-2"><button class="btn btn-outline-primary btn-sm" type="submit">Lưu</button></div>
+                            </form>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </section>
+}
+else
+{
+    <section class="panel table-responsive">
+        <table class="table align-middle">
+            <thead><tr><th>Khách hàng</th><th>Thiết bị</th><th>Sao</th><th>Nhận xét</th><th>Trạng thái</th><th>Kiểm duyệt</th></tr></thead>
+            <tbody>
+                @if (!Model.DanhGia.Any())
+                {
+                    <tr><td colspan="6" class="text-center text-muted py-4">Chưa có đánh giá nào.</td></tr>
+                }
+                @{ var phanHoi = ViewBag.PhanHoi as Dictionary<string, RentalCamera.Services.PhanHoiDanhGia> ?? new(); }
+                @foreach (var x in Model.DanhGia)
+                {
+                    var dangAn = x.TrangThai == "AN";
+                    <tr>
+                        <td>@x.KhachHang<small class="d-block text-muted">@x.Ngay.ToString("dd/MM/yyyy HH:mm")</small></td>
+                        <td>@x.MaThietBi<a class="d-block small" asp-controller="DonThue" asp-action="Details" asp-route-id="@x.MaHopDong">@x.MaHopDong</a></td>
+                        <td>@x.SoSao/5</td>
+                        <td>@x.NhanXet
+                            @await Html.PartialAsync("_TraLoiDanhGia", (x.Ma, phanHoi.GetValueOrDefault(x.Ma), "/DanhMuc?tab=danh-gia"))
+                        </td>
+                        <td>@NhanHienThi.Ma(x.TrangThai)@if (!string.IsNullOrWhiteSpace(x.GhiChu)) { <small class="d-block text-muted">@x.GhiChu</small> }</td>
+                        <td>
+                            <form asp-action="KiemDuyet" method="post" class="d-flex flex-wrap gap-2">
+                                @Html.AntiForgeryToken()
+                                <input type="hidden" name="id" value="@x.Ma" />
+                                <input type="hidden" name="trangThai" value="@(dangAn ? "CONG_KHAI" : "AN")" />
+                                <select name="ghiChu" class="form-select form-select-sm" style="max-width:240px" aria-label="Lý do kiểm duyệt @x.Ma" required>
+                                    <option value="">-- Chọn lý do --</option>
+                                    @if (dangAn)
+                                    {
+                                        <option>Đã xem xét lại, nội dung phù hợp</option>
+                                        <option>Khách đã chỉnh sửa nội dung</option>
+                                        <option>Ẩn nhầm, khôi phục lại</option>
+                                    }
+                                    else
+                                    {
+                                        <option>Nội dung không phù hợp hoặc phản cảm</option>
+                                        <option>Có thông tin cá nhân của khách</option>
+                                        <option>Nội dung spam hoặc quảng cáo</option>
+                                        <option>Đánh giá không đúng thiết bị đã thuê</option>
+                                    }
+                                </select>
+                                <button class="btn btn-sm @(dangAn ? "btn-outline-primary" : "btn-outline-danger")" type="submit">@(dangAn ? "Khôi phục" : "Ẩn")</button>
+                            </form>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </section>
+}

@@ -37,7 +37,8 @@
         "BAO_TRI" => "Bảo trì",
         "HONG" => "Hỏng",
         "NGUNG_KINH_DOANH" => "Ngừng kinh doanh",
-        _ => value.Replace("_", " ")
+        "DU_PHONG" => "Dự phòng",
+        _ => NhanHienThi.Ma(value)
     };
 
     string TrangThaiDon(string value) => value switch
@@ -47,7 +48,7 @@
         "CHO_BAN_GIAO" => "Chờ bàn giao",
         "CHO_HOAN_TRA" => "Chờ hoàn trả",
         "DA_HUY" => "Đã hủy",
-        _ => value.Replace("_", " ")
+        _ => NhanHienThi.Ma(value)
     };
 
     string LoaiDoanhThu(string value) => value switch
@@ -55,7 +56,7 @@
         "TIEN_THUE" => "Tiền thuê",
         "PHI_GIA_HAN" => "Phí gia hạn",
         "PHI_PHAT" => "Phí phạt",
-        _ => value.Replace("_", " ")
+        _ => NhanHienThi.Ma(value)
     };
 
     string[] deviceColors =
@@ -93,9 +94,9 @@
 
             <div class="report-filter-field">
 
-                <label>Kỳ báo cáo</label>
+                <label for="report-period">Kỳ báo cáo</label>
 
-                <select name="ky" class="form-select">
+                <select id="report-period" name="ky" class="form-select">
 
                     @if (ky == "tuan")
                     {
@@ -148,7 +149,7 @@
 
                         <i class="bi @(chenhLech >= 0 ? "bi-arrow-up-right" : "bi-arrow-down-right")"></i>
 
-                        @(chenhLech >= 0 ? "+" : "")@phanTram.ToString("N1")%
+                        @(doanhThuTruoc == 0 ? "Kỳ trước chưa có doanh thu" : (chenhLech >= 0 ? "+" : "") + phanTram.ToString("N1") + "%")
 
                     </span>
 
@@ -222,7 +223,7 @@
                     @Model.DoanhThu.ToString("N0") đ
                 </strong>
 
-                <p>Không bao gồm tiền cọc</p>
+                <p>Tiền đã thu thực tế, không gồm tiền cọc và khoản khách còn nợ</p>
 
             </div>
 
@@ -240,7 +241,7 @@
 
             <div class="kpi-content">
 
-                <h3>ĐƠN THUÊ HỢP LỆ</h3>
+                <h3>HỢP ĐỒNG HỢP LỆ</h3>
 
                 <strong>@Model.DonThanhCong</strong>
 
@@ -266,7 +267,7 @@
 
                 <strong>@Model.TongThietBi</strong>
 
-                <p>Tổng thiết bị trong hệ thống</p>
+                <p>@(ViewBag.IsAdmin == true ? "Tổng thiết bị trong hệ thống" : "Tổng thiết bị tại chi nhánh của bạn")</p>
 
             </div>
 
@@ -484,14 +485,14 @@
 
         </div>
 
-        <!-- ĐƠN THEO TRẠNG THÁI -->
+        <!-- HỢP ĐỒNG THEO TRẠNG THÁI -->
         <div class="report-panel">
 
             <div class="report-panel-title">
 
                 <i class="bi bi-file-earmark-text"></i>
 
-                <h3>ĐƠN THUÊ THEO TRẠNG THÁI</h3>
+                <h3>HỢP ĐỒNG THEO TRẠNG THÁI</h3>
 
             </div>
 
@@ -502,7 +503,7 @@
                     <thead>
                         <tr>
                             <th>Trạng thái</th>
-                            <th>Số đơn</th>
+                            <th>Số hợp đồng</th>
                             <th colspan="2">Tỷ trọng</th>
                         </tr>
                     </thead>
@@ -560,6 +561,99 @@
         </div>
 
     </div>
+
+    <!-- BÁO CÁO CHI TIẾT (API /api/bao-cao) -->
+    @{
+        var bang = ViewBag.BangBaoCao as RentalCamera.Controllers.BaoCaoController.BangBaoCao;
+        var loaiCT = ViewBag.LoaiChiTiet as string;
+        var tuNgayCT = (DateTime)ViewBag.TuNgay;
+        var denNgayCT = (DateTime)ViewBag.DenNgay;
+        var cuaHangCT = ViewBag.MaCuaHang as string;
+        var dsChiNhanh = ViewBag.ChiNhanh as List<RentalCamera.Models.CuaHang>;
+    }
+    <section class="panel p-4 mt-4" id="bao-cao-chi-tiet">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <h3 class="mb-0" style="font-size:1.05rem;font-weight:700">BÁO CÁO CHI TIẾT</h3>
+            @if (bang?.XuatFile == true && bang.Loi == null)
+            {
+                <div class="d-flex gap-2">
+                    <a class="btn btn-sm btn-outline-success" asp-action="Xuat" asp-route-loai="@loaiCT" asp-route-dinhDang="EXCEL"
+                       asp-route-tuNgay="@tuNgayCT.ToString("yyyy-MM-dd")" asp-route-denNgay="@denNgayCT.ToString("yyyy-MM-dd")" asp-route-maCuaHang="@cuaHangCT">
+                        <i class="bi bi-file-earmark-excel"></i> Xuất Excel
+                    </a>
+                    <a class="btn btn-sm btn-outline-danger" asp-action="Xuat" asp-route-loai="@loaiCT" asp-route-dinhDang="PDF"
+                       asp-route-tuNgay="@tuNgayCT.ToString("yyyy-MM-dd")" asp-route-denNgay="@denNgayCT.ToString("yyyy-MM-dd")" asp-route-maCuaHang="@cuaHangCT">
+                        <i class="bi bi-file-earmark-pdf"></i> Xuất PDF
+                    </a>
+                </div>
+            }
+        </div>
+        <form asp-action="Index" method="get" class="row g-2 align-items-end mb-3">
+            <input type="hidden" name="ky" value="@ky" />
+            <div class="col-md-3">
+                <label class="form-label" for="ct-loai">Loại báo cáo</label>
+                <select id="ct-loai" name="loai" class="form-select">
+                    @foreach (var l in RentalCamera.Controllers.BaoCaoController.LoaiChiTiet)
+                    {
+                        <option value="@l.Ma" selected="@(l.Ma == loaiCT)">@l.Ten</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label" for="ct-tu">Từ ngày</label>
+                <input id="ct-tu" name="tuNgay" type="date" class="form-control" value="@tuNgayCT.ToString("yyyy-MM-dd")" />
+            </div>
+            <div class="col-md-2">
+                <label class="form-label" for="ct-den">Đến ngày</label>
+                <input id="ct-den" name="denNgay" type="date" class="form-control" value="@denNgayCT.ToString("yyyy-MM-dd")" />
+            </div>
+            @if (dsChiNhanh != null)
+            {
+                <div class="col-md-3">
+                    <label class="form-label" for="ct-cn">Chi nhánh</label>
+                    <select id="ct-cn" name="maCuaHang" class="form-select">
+                        <option value="">Tất cả chi nhánh</option>
+                        @foreach (var c in dsChiNhanh)
+                        {
+                            <option value="@c.MaCuaHang" selected="@(c.MaCuaHang == cuaHangCT)">@c.TenCuaHang</option>
+                        }
+                    </select>
+                </div>
+            }
+            <div class="col-md-2">
+                <button type="submit" class="btn btn-primary w-100"><i class="bi bi-search"></i> Xem báo cáo</button>
+            </div>
+        </form>
+        @if (bang?.Loi != null)
+        {
+            <div class="alert alert-warning py-2 mb-0">@bang.Loi</div>
+        }
+        else if (bang != null)
+        {
+            @if (bang.GhiChu != null)
+            {
+                <p class="fw-semibold mb-2">@bang.GhiChu</p>
+            }
+            @if (bang.Dong.Count == 0)
+            {
+                <p class="text-muted mb-0">Không có dữ liệu trong khoảng thời gian này.</p>
+            }
+            else
+            {
+                <div class="table-responsive">
+                    <table class="table table-sm table-hover align-middle mb-0">
+                        <thead><tr>@foreach (var c in bang.Cot) { <th>@c</th> }</tr></thead>
+                        <tbody>
+                            @foreach (var d in bang.Dong)
+                            {
+                                <tr>@foreach (var o in d) { <td>@o</td> }</tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        }
+    </section>
 
 </div>
 

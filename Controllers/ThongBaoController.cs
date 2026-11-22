@@ -1,16 +1,22 @@
 using System.Net.Http.Headers;
 using Microsoft.AspNetCore.Mvc;
+using RentalCamera.Data;
+using RentalCamera.Services;
 
 namespace RentalCamera.Controllers;
 
 [Route("ThongBao")]
-public class ThongBaoController : Controller
+public class ThongBaoController : BaseController
 {
     private readonly IHttpClientFactory _clients;
+    private readonly RentalCameraDbContext _db;
+    private readonly ILogger<ThongBaoController> _logger;
 
-    public ThongBaoController(IHttpClientFactory clients)
+    public ThongBaoController(IHttpClientFactory clients, RentalCameraDbContext db, ILogger<ThongBaoController> logger)
     {
         _clients = clients;
+        _db = db;
+        _logger = logger;
     }
 
     private HttpClient? CreateApiClient()
@@ -38,6 +44,8 @@ public class ThongBaoController : Controller
         if (client == null)
             return Unauthorized();
 
+        await DongBoSuKienCuaHang(client);
+
         try
         {
             var url = $"api/thong-bao?trang={trang}&kichThuocTrang={kichThuocTrang}";
@@ -53,7 +61,22 @@ public class ThongBaoController : Controller
         }
         catch (HttpRequestException)
         {
-            return StatusCode(502, "Không thể kết nối Backend.");
+            return StatusCode(502, "Không kết nối được hệ thống.");
+        }
+    }
+
+    // Lỗi khi đối chiếu sự kiện không được làm mất danh sách thông báo đã có
+    private async Task DongBoSuKienCuaHang(HttpClient client)
+    {
+        var maTaiKhoan = HttpContext.Session.GetString("AccountId");
+        if (string.IsNullOrWhiteSpace(maTaiKhoan)) return;
+        try
+        {
+            await ThongBaoNhanVien.DongBoAsync(_db, client, maTaiKhoan, IsAdmin ? null : MaCuaHangNhanVien, HttpContext.RequestAborted);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogError(ex, "Không đối chiếu được sự kiện cửa hàng.");
         }
     }
 

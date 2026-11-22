@@ -1,9 +1,11 @@
-@model RentalCamera.Models.ThietBi
+﻿@model RentalCamera.Models.ThietBi
 @using RentalCamera.Models
 @using System.Globalization
 
 @{
     ViewData["Title"] = "Chỉnh sửa thiết bị";
+    // Nhân viên: không đổi chi nhánh, không sửa giá dòng máy, không xóa ảnh dòng máy (server cũng chặn)
+    var isAdmin = Context.Session.GetString("Role") == "ADMIN";
 
     var branches = ViewBag.CuaHang as List<CuaHang>
         ?? new List<CuaHang>();
@@ -17,19 +19,20 @@
 
     var giaThue = Model.DongMay?.GiaThueNgay ?? 0;
     var tienCoc = Model.DongMay?.TienCoc ?? 0;
-    var giamGia = Model.DongMay?.PhanTramGiamGia ?? 0;
+    var giam = ViewBag.GiamGia as RentalCamera.Services.GiamGiaHienThi;
 
     var invariant = CultureInfo.InvariantCulture;
 
     string StatusLabel(string? status) => status switch
     {
         "SAN_SANG" => "Sẵn sàng",
+        "DU_PHONG" => "Dự phòng",
         "DANG_GIU" => "Đang giữ",
         "DANG_THUE" => "Đang thuê",
         "BAO_TRI" => "Bảo trì",
         "HONG" => "Hỏng",
         "NGUNG_KINH_DOANH" => "Ngừng kinh doanh",
-        _ => status?.Replace("_", " ") ?? "Chưa xác định"
+        _ => (string.IsNullOrWhiteSpace(status) ? "Chưa xác định" : NhanHienThi.Ma(status))
     };
 }
 
@@ -141,11 +144,12 @@
 
                         <div class="col-md-4">
 
-                            <label class="form-label">
+                            <label class="form-label" for="deviceCode">
                                 Mã thiết bị
                             </label>
 
                             <input class="form-control"
+                                   id="deviceCode"
                                    value="@Model.MaThietBi"
                                    readonly />
 
@@ -157,11 +161,12 @@
 
                         <div class="col-md-4">
 
-                            <label class="form-label">
+                            <label class="form-label" for="deviceName">
                                 Tên thiết bị (dòng máy)
                             </label>
 
                             <input class="form-control"
+                                   id="deviceName"
                                    value="@tenMay"
                                    readonly />
 
@@ -173,11 +178,12 @@
 
                         <div class="col-md-4">
 
-                            <label class="form-label">
+                            <label class="form-label" for="deviceSerial">
                                 Số serial <span class="text-danger">*</span>
                             </label>
 
                             <input class="form-control"
+                                   id="deviceSerial"
                                    name="soSerial"
                                    value="@Model.SoSerial"
                                    required />
@@ -190,7 +196,7 @@
 
                         <div class="col-12 mt-4">
 
-                            <label class="form-label">
+                            <label class="form-label" for="deviceBranch">
                                 Chi nhánh đang lưu thiết bị
                                 <span class="text-danger">*</span>
                             </label>
@@ -198,6 +204,7 @@
                             <select class="form-select"
                                     name="maCuaHang"
                                     id="deviceBranch"
+                                    disabled="@(!isAdmin)"
                                     required>
 
                                 @foreach (var branch in branches)
@@ -228,7 +235,7 @@
                         <div>
                             <h3>Giá thuê & chính sách giá</h3>
                             <p>
-                                Giá thuê, tiền cọc và giảm giá áp dụng theo dòng máy
+                                Giá thuê và tiền cọc áp dụng theo dòng máy
                             </p>
                         </div>
 
@@ -236,9 +243,9 @@
 
                     <div class="row g-3">
 
-                        <div class="col-md-4">
+                        <div class="col-md-6">
 
-                            <label class="form-label">
+                            <label class="form-label" for="devicePrice">
                                 Giá thuê / ngày (đ)
                                 <span class="text-danger">*</span>
                             </label>
@@ -251,19 +258,21 @@
 
                                 <input type="number"
                                        class="form-control"
+                                       id="devicePrice"
                                        name="giaThueNgay"
                                        value="@giaThue.ToString(invariant)"
                                        min="0"
                                        step="1"
+                                       readonly="@(!isAdmin)"
                                        required />
 
                             </div>
 
                         </div>
 
-                        <div class="col-md-4">
+                        <div class="col-md-6">
 
-                            <label class="form-label">
+                            <label class="form-label" for="deviceDeposit">
                                 Tiền cọc (đ)
                                 <span class="text-danger">*</span>
                             </label>
@@ -276,36 +285,12 @@
 
                                 <input type="number"
                                        class="form-control"
+                                       id="deviceDeposit"
                                        name="tienCoc"
                                        value="@tienCoc.ToString(invariant)"
                                        min="0"
                                        step="1"
-                                       required />
-
-                            </div>
-
-                        </div>
-
-                        <div class="col-md-4">
-
-                            <label class="form-label">
-                                Giảm giá (%)
-                                <span class="text-danger">*</span>
-                            </label>
-
-                            <div class="input-group">
-
-                                <span class="input-group-text">
-                                    <i class="bi bi-percent"></i>
-                                </span>
-
-                                <input type="number"
-                                       class="form-control"
-                                       name="phanTramGiamGia"
-                                       value="@giamGia.ToString(invariant)"
-                                       min="0"
-                                       max="100"
-                                       step="0.01"
+                                       readonly="@(!isAdmin)"
                                        required />
 
                             </div>
@@ -319,9 +304,17 @@
                         <i class="bi bi-info-circle-fill"></i>
 
                         <span>
-                            Thay đổi giá thuê, tiền cọc hoặc giảm giá
+                            Thay đổi giá thuê hoặc tiền cọc
                             sẽ áp dụng cho toàn bộ thiết bị thuộc dòng máy
                             <strong>@tenMay</strong>.
+                            Giảm giá của dòng máy này đang là
+                            <strong>@RentalCamera.Services.GiamGiaDongMay.HienThi(Model.DongMay, giam)</strong>.
+                            @giam?.MoTaThoiGian()
+                            @if (isAdmin)
+                            {
+                                <text>Chỉnh giảm giá tại </text>
+                                <a asp-controller="DanhMuc" asp-action="Index" asp-route-tab="dong-may">Danh mục &amp; dòng máy</a>
+                            }
                         </span>
 
                     </div>
@@ -350,21 +343,36 @@
 
                         <div class="col-md-7">
 
-                            <label class="form-label">
+                            <label class="form-label" for="deviceCondition">
                                 Tình trạng vật lý
                                 <span class="text-danger">*</span>
                             </label>
 
-                            <textarea class="form-control"
-                                      name="tinhTrang"
-                                      rows="4"
-                                      required>@Model.TinhTrang</textarea>
+                            @{
+                                // Chọn trong danh sách; giá trị cũ ngoài danh sách (ghi tay trước đây) vẫn giữ làm một lựa chọn
+                                var tinhTrangChon = new[] { "TOT", "TRAY_XUOC", "CAN_KIEM_TRA", "HONG" };
+                                var tinhTrangCu = Model.TinhTrang?.Trim() ?? "";
+                            }
+                            <select class="form-select"
+                                    id="deviceCondition"
+                                    name="tinhTrang"
+                                    required>
+                                <option value="">-- Chọn tình trạng --</option>
+                                @foreach (var t in tinhTrangChon)
+                                {
+                                    <option value="@t" selected="@(t == tinhTrangCu)">@NhanHienThi.Ma(t)</option>
+                                }
+                                @if (tinhTrangCu != "" && !tinhTrangChon.Contains(tinhTrangCu))
+                                {
+                                    <option value="@tinhTrangCu" selected>@NhanHienThi.Ma(tinhTrangCu)</option>
+                                }
+                            </select>
 
                         </div>
 
                         <div class="col-md-5">
 
-                            <label class="form-label">
+                            <label class="form-label" for="deviceStatus">
                                 Trạng thái
                                 <span class="text-danger">*</span>
                             </label>
@@ -377,6 +385,7 @@
                                 @foreach (var status in new[]
                                 {
                                     "SAN_SANG",
+                                    "DU_PHONG",
                                     "DANG_GIU",
                                     "DANG_THUE",
                                     "BAO_TRI",
@@ -385,7 +394,8 @@
                                 })
                                 {
                                     <option value="@status"
-                                            selected="@(Model.TrangThai == status)">
+                                            selected="@(Model.TrangThai == status)"
+                                            disabled="@((status == "DANG_GIU" || status == "DANG_THUE") && Model.TrangThai != status)">
                                         @StatusLabel(status)
                                     </option>
                                 }
@@ -479,7 +489,9 @@
 
                                     </button>
 
-                                    <!-- Nút xóa ảnh -->
+                                    <!-- Nút xóa ảnh (chỉ admin: ảnh dùng chung cho dòng máy) -->
+                                    @if (isAdmin)
+                                    {
                                     <button type="button"
                                             class="device-edit-delete-image"
                                             title="Xóa ảnh"
@@ -489,6 +501,7 @@
                                         <i class="bi bi-trash3-fill"></i>
 
                                     </button>
+                                    }
 
                                 </div>
                             }
@@ -498,6 +511,9 @@
 
                     </div>
 
+                    @* Ảnh dùng chung cho dòng máy ở mọi chi nhánh: chỉ Admin được thêm *@
+                    @if (isAdmin)
+                    {
                     <label for="deviceImageInput"
                            class="device-edit-upload"
                            id="deviceUploadZone">
@@ -518,6 +534,7 @@
 
                     <div id="deviceSelectedFile"
                          class="device-edit-selected-file"></div>
+                    }
 
                 </section>
 
@@ -651,6 +668,27 @@ document.addEventListener("DOMContentLoaded", function () {
 
     });
 
+    // Giá thuộc dòng máy: đổi giá sẽ áp dụng cho mọi chi nhánh nên phải xác nhận
+    const editForm = document.getElementById("deviceEditForm");
+    const priceInputs = ["devicePrice", "deviceDeposit", "deviceDiscount"]
+        .map(function (id) { return document.getElementById(id); });
+    const originalPrices = priceInputs.map(function (input) { return input.value; });
+
+    editForm.addEventListener("submit", function (event) {
+        if (editForm.dataset.daXacNhan === "1") return;
+        const changed = priceInputs.some(function (input, i) {
+            return input.value !== originalPrices[i];
+        });
+        if (!changed) return;
+        event.preventDefault();
+        const submitter = event.submitter;
+        slConfirm("Giá mới sẽ áp dụng cho dòng máy này ở mọi chi nhánh. Bạn xác nhận?").then(function (ok) {
+            if (!ok) return;
+            editForm.dataset.daXacNhan = "1";
+            editForm.requestSubmit(submitter && editForm.contains(submitter) ? submitter : undefined);
+        });
+    });
+
     // IMAGE UPLOAD PREVIEW
     const fileInput = document.getElementById("deviceImageInput");
     const fileName = document.getElementById("deviceSelectedFile");
@@ -778,21 +816,14 @@ document.addEventListener("DOMContentLoaded", function () {
             return;
         }
 
-        const confirmed = confirm(
+        slConfirm(
             "Bạn có chắc chắn muốn xóa ảnh này?\n\n" +
-            "Ảnh sẽ bị xóa khỏi dòng máy và không thể khôi phục."
-        );
-
-        if (!confirmed) {
-            return;
-        }
-
-        document.getElementById(
-            "deleteDeviceImageUrl"
-        ).value = imageUrl;
-
-        document.getElementById(
-            "deleteDeviceImageForm"
-        ).submit();
+            "Ảnh sẽ bị xóa khỏi dòng máy và không thể khôi phục.",
+            { ok: "Xóa ảnh", danger: true }
+        ).then(function (confirmed) {
+            if (!confirmed) return;
+            document.getElementById("deleteDeviceImageUrl").value = imageUrl;
+            document.getElementById("deleteDeviceImageForm").submit();
+        });
     }
 </script>

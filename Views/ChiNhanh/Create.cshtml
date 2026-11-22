@@ -1,4 +1,4 @@
-@model RentalCamera.Models.CuaHang
+﻿@model RentalCamera.Models.CuaHang
 
 @{
     ViewData["Title"] = "Thêm chi nhánh";
@@ -203,7 +203,7 @@
                 </div>
 
                 <div class="branch-create-field full">
-                    <label asp-for="MoTa">Mô tả</label>
+                    <label asp-for="MoTa">Mô tả <span class="text-muted small">(không bắt buộc)</span></label>
                     <textarea asp-for="MoTa"
                               class="form-control"
                               placeholder="Nhập mô tả chi nhánh..."></textarea>

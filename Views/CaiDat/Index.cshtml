@@ -1,2 +1,43 @@
 @model NhanVien?
-@{ViewData["Title"]="Thông tin nhân viên";}<div class="page-head"><div><p>Cài đặt › Thông tin nhân viên</p><h1>Thông tin nhân viên</h1><p>Quản lý hồ sơ cá nhân, phân quyền và bảo mật tài khoản</p></div></div><div class="row g-3"><div class="col-lg-4"><div class="panel profile"><div class="profile-avatar">@(Model?.HoTen?.Substring(0,1)??"A")</div><h2>@(Model?.HoTen??"Administrator")</h2><p>@(Model?.ChucVu??"Administrator")</p><hr><div class="cost"><span>Mã nhân viên</span><b>@Model?.MaNhanVien</b></div><div class="cost"><span>Trạng thái</span><b>@Model?.TrangThai</b></div></div></div><div class="col-lg-8"><div class="panel"><h3>Thông tin liên hệ</h3><div class="row g-3"><div class="col-md-6"><label>Họ và tên</label><input class="form-control" value="@Model?.HoTen"></div><div class="col-md-6"><label>Email</label><input class="form-control" value="@Model?.Email"></div><div class="col-md-6"><label>Số điện thoại</label><input class="form-control" value="@Model?.SoDienThoai"></div><div class="col-md-6"><label>Địa chỉ</label><input class="form-control" value="@Model?.DiaChi"></div></div></div></div></div>
+@{
+    ViewData["Title"] = "Cài đặt & hồ sơ";
+    var tenDangNhap = ViewBag.User as string ?? "";
+    var vaiTro = NhanHienThi.Ma(ViewBag.Role as string);
+    var hoTen = Model?.HoTen ?? tenDangNhap;
+}
+<div class="page-head"><div><p>Cài đặt › Hồ sơ tài khoản</p><h1>Hồ sơ tài khoản</h1><p>Thông tin tài khoản đang đăng nhập. Liên hệ quản trị viên nếu cần thay đổi.</p></div></div>
+<div class="row g-3">
+    <div class="col-lg-4">
+        <div class="panel profile">
+            <div class="profile-avatar">@(string.IsNullOrEmpty(hoTen) ? "?" : hoTen.Substring(0, 1).ToUpperInvariant())</div>
+            <h2>@hoTen</h2>
+            <p>@(Model?.ChucVu ?? vaiTro)</p>
+            <hr>
+            <div class="cost"><span>Tên đăng nhập</span><b>@tenDangNhap</b></div>
+            <div class="cost"><span>Vai trò</span><b>@vaiTro</b></div>
+            @if (Model != null)
+            {
+                <div class="cost"><span>Mã nhân viên</span><b>@Model.MaNhanVien</b></div>
+                <div class="cost"><span>Trạng thái</span><b>@NhanHienThi.Ma(Model.TrangThai)</b></div>
+            }
+        </div>
+    </div>
+    <div class="col-lg-8">
+        <div class="panel">
+            <h3>Thông tin liên hệ</h3>
+            @if (Model == null)
+            {
+                <p class="text-muted mb-0">Tài khoản quản trị này không có hồ sơ nhân viên nên chưa có thông tin liên hệ.</p>
+            }
+            else
+            {
+                <div class="row g-3">
+                    <div class="col-md-6"><label for="me-name">Họ và tên</label><input id="me-name" class="form-control" value="@Model.HoTen" readonly></div>
+                    <div class="col-md-6"><label for="me-email">Email</label><input id="me-email" class="form-control" value="@Model.Email" readonly></div>
+                    <div class="col-md-6"><label for="me-phone">Số điện thoại</label><input id="me-phone" class="form-control" value="@Model.SoDienThoai" readonly></div>
+                    <div class="col-md-6"><label for="me-address">Địa chỉ</label><input id="me-address" class="form-control" value="@Model.DiaChi" readonly></div>
+                </div>
+            }
+        </div>
+    </div>
+</div>

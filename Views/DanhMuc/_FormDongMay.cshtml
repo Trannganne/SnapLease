@@ -1,0 +1,36 @@
+﻿@model DongMayFormVM
+@{
+    var p = Model.Prefix;
+    var d = Model.Dong;
+    // Hết thời gian giảm giá: form hiện 0% và bỏ trống ngày, lưu lại sẽ không giữ mức giảm cũ
+    var hetGiam = Model.Giam?.KetThuc is { } kt && RentalCamera.Services.GiamGiaDongMay.GioVietNam(DateTime.UtcNow) >= kt;
+    var phanTramGiam = hetGiam ? 0 : d?.PhanTramGiamGia ?? 0;
+}
+<div class="col-md-4"><label class="form-label" for="ten-@p">Tên dòng máy</label><input id="ten-@p" name="tenDongMay" value="@d?.TenDongMay" class="form-control" required /></div>
+<div class="col-md-4">
+    <label class="form-label" for="dm-@p">Danh mục</label>
+    <select id="dm-@p" name="maDanhMuc" class="form-select" required>
+        <option value="">-- Chọn danh mục --</option>
+        @foreach (var x in Model.DanhMuc)
+        {
+            <option value="@x.MaDanhMuc" selected="@(x.MaDanhMuc == d?.MaDanhMuc)">@x.TenDanhMuc</option>
+        }
+    </select>
+</div>
+<div class="col-md-4">
+    <label class="form-label" for="th-@p">Thương hiệu</label>
+    <select id="th-@p" name="maThuongHieu" class="form-select" required>
+        <option value="">-- Chọn thương hiệu --</option>
+        @foreach (var x in Model.ThuongHieu)
+        {
+            <option value="@x.MaThuongHieu" selected="@(x.MaThuongHieu == d?.MaThuongHieu)">@x.TenThuongHieu</option>
+        }
+    </select>
+</div>
+<div class="col-md-4"><label class="form-label" for="gia-@p">Giá thuê/ngày (đ)</label><input id="gia-@p" name="giaThueNgay" type="number" min="0" step="any" value="@(d?.GiaThueNgay.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) ?? "0")" class="form-control" required /></div>
+<div class="col-md-4"><label class="form-label" for="coc-@p">Tiền cọc (đ)</label><input id="coc-@p" name="tienCoc" type="number" min="0" step="any" value="@(d?.TienCoc.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) ?? "0")" class="form-control" required /></div>
+<div class="col-md-4"><label class="form-label" for="giam-@p">Giảm giá (%)</label><input id="giam-@p" name="phanTramGiamGia" type="number" min="0" max="100" step="0.01" value="@phanTramGiam.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)" class="form-control" required /></div>
+<div class="col-md-4"><label class="form-label" for="bd-@p">Bắt đầu giảm</label><input id="bd-@p" name="tgBatDau" type="datetime-local" value="@(hetGiam ? null : Model.Giam?.BatDau?.ToString("yyyy-MM-ddTHH:mm"))" class="form-control" disabled="@(!Model.HoTroGiamTheoThoiGian)" /></div>
+<div class="col-md-4"><label class="form-label" for="kt-@p">Kết thúc giảm</label><input id="kt-@p" name="tgKetThuc" type="datetime-local" value="@(hetGiam ? null : Model.Giam?.KetThuc?.ToString("yyyy-MM-ddTHH:mm"))" class="form-control" disabled="@(!Model.HoTroGiamTheoThoiGian)" /></div>
+<div class="col-md-4 align-self-end"><small class="text-muted">@(Model.HoTroGiamTheoThoiGian ? "Để trống cả hai thì giảm liên tục. Giờ Việt Nam." : "API đang kết nối chưa hỗ trợ giảm theo thời gian.")</small></div>
+<div class="col-12"><label class="form-label" for="mota-@p">Mô tả <span class="text-muted small">(không bắt buộc)</span></label><textarea id="mota-@p" name="moTa" rows="2" class="form-control">@d?.MoTa</textarea></div>

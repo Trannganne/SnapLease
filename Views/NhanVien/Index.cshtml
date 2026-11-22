@@ -540,7 +540,7 @@
 
                             <td>
                                 <span class="staff-status @(isActive ? "" : "inactive")">
-                                    @(n.TrangThai.Replace("_", " "))
+                                    @(NhanHienThi.Ma(n.TrangThai))
                                 </span>
                             </td>
 
@@ -627,7 +627,7 @@
                         </h5>
 
                         <p class="text-muted small mb-0">
-                            Nhập thông tin nhân viên và chọn tài khoản liên kết.
+                            Nhập thông tin nhân viên và tạo tài khoản đăng nhập.
                         </p>
                     </div>
 
@@ -652,19 +652,16 @@
 
                     <div class="row g-3">
 
-                        <!-- MÃ NHÂN VIÊN -->
+                        <!-- TÊN ĐĂNG NHẬP -->
                         <div class="col-md-6 staff-field">
-
-                            <label>
-                                Mã nhân viên
-                                <span class="text-danger">*</span>
-                            </label>
-
-                            <input name="maNhanVien"
-                                   class="form-control"
-                                   placeholder="Ví dụ: NV003"
-                                   required />
-
+                            <label>Tên đăng nhập <span class="text-danger">*</span></label>
+                            <input name="tenDangNhap"
+                                type="text"
+                                class="form-control"
+                                placeholder="Nhập tên đăng nhập"
+                                autocomplete="off"
+                                maxlength="80"
+                                required />
                         </div>
 
                         <!-- HỌ TÊN -->
@@ -748,38 +745,25 @@
 
                         </div>
 
-                        <!-- TÀI KHOẢN -->
+                        <!-- MẬT KHẨU -->
                         <div class="col-md-6 staff-field">
-
                             <label>
-                                Tài khoản liên kết
+                                Mật khẩu
                                 <span class="text-danger">*</span>
                             </label>
 
-                            <select name="maTaiKhoan"
-                                    class="form-select"
-                                    required>
+                            <input name="matKhau"
+                                type="password"
+                                class="form-control"
+                                placeholder="Nhập mật khẩu nhân viên"
+                                autocomplete="new-password"
+                                minlength="8"
+                                maxlength="128"
+                                required />
 
-                                <option value="">
-                                    Chọn tài khoản chưa được gán
-                                </option>
-
-                                @foreach (var account in accounts)
-                                {
-                                    <option value="@account.MaTaiKhoan">
-                                        @account.TenDangNhap (@account.VaiTro)
-                                    </option>
-                                }
-
-                            </select>
-
-                            @if (!accounts.Any())
-                            {
-                                <small class="text-warning">
-                                    Không có tài khoản phù hợp chưa được gán.
-                                </small>
-                            }
-
+                            <small class="text-muted">
+                                Mật khẩu cần có chữ hoa, chữ thường, số và ký tự đặc biệt.
+                            </small>
                         </div>
 
                         <!-- ĐỊA CHỈ -->
@@ -809,9 +793,7 @@
 
                     </button>
 
-                    <button type="submit"
-                            class="staff-btn staff-btn-primary"
-                            disabled="@(!accounts.Any())">
+                    <button type="submit" class="staff-btn staff-btn-primary">
 
                         <i class="bi bi-check2-circle"></i>
                         Thêm nhân viên

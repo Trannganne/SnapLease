@@ -1,4 +1,4 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="vi">
 <head>
     <meta charset="utf-8">
@@ -46,6 +46,7 @@
     <link rel="stylesheet"
       href="~/css/notifications.css"
       asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/hop-thoai.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/css/snaplease-page-photo-banner.css" asp-append-version="true" />
     <link rel="stylesheet"
       href="~/css/pages/device-details-modern.css"
@@ -62,6 +63,8 @@
       <link rel="stylesheet"
       href="~/css/pages/customers-modern.css"
       asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/pages/contract-reference-2026.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/snaplease-accessibility.css" asp-append-version="true" />
 </head>
 
 <body>
@@ -83,20 +86,15 @@
             <section class="content">
                 <nav class="sl-breadcrumb sl-compact-crumb" aria-label="Đường dẫn trang"><a asp-controller="Home" asp-action="Index"><i class="bi bi-house-door"></i> Trang chủ</a><i class="bi bi-chevron-right"></i><span>@ViewData["Title"]</span></nav>
 
+                @* Kết quả thao tác hiện thành hộp thoại giữa màn hình (wwwroot/js/hop-thoai.js) *@
                 @if (TempData["Ok"] != null)
                 {
-                    <div class="alert alert-success alert-dismissible fade show" role="status">
-                        @TempData["Ok"]
-                        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Đóng"></button>
-                    </div>
+                    <div data-flash="success" hidden>@TempData["Ok"]</div>
                 }
 
                 @if (TempData["Error"] != null)
                 {
-                    <div class="alert alert-danger alert-dismissible fade show" role="alert">
-                        @TempData["Error"]
-                        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Đóng"></button>
-                    </div>
+                    <div data-flash="error" hidden>@TempData["Error"]</div>
                 }
 
                 @{
@@ -141,15 +139,35 @@
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
 
     <!-- JS của website -->
+    <script src="~/js/hop-thoai.js" asp-append-version="true"></script>
     <script src="~/js/admin-shell.js" asp-append-version="true" defer></script>
     <script src="~/js/site.js" asp-append-version="true"></script>
     <script src="~/js/geekblue-components.js" asp-append-version="true" defer></script>
 
-    <script src="~/js/dashboard-page-transitions.js" asp-append-version="true" defer></script>
-    <script src="~/js/notifications.js"
+        <script src="~/js/notifications.js"
         asp-append-version="true"
         defer></script>
+
     @await RenderSectionAsync("Scripts", required: false)
+
+    <!-- FIX: Đưa Bootstrap Modal ra ngoài các stacking context của Layout -->
+    <script>
+        document.addEventListener("DOMContentLoaded", function () {
+
+            // Tìm tất cả Bootstrap Modal trong trang.
+            const modals = document.querySelectorAll(".modal");
+
+            // Chuyển trực tiếp vào body để tránh bị lớp phủ che.
+            modals.forEach(function (modal) {
+
+                if (modal.parentElement !== document.body) {
+                    document.body.appendChild(modal);
+                }
+
+            });
+
+        });
+    </script>
 
 </body>
 </html>

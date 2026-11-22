@@ -1,4 +1,4 @@
-@model RentalCamera.Models.ThietBi
+﻿@model RentalCamera.Models.ThietBi
 @using RentalCamera.Models
 
 @{
@@ -6,6 +6,19 @@
 
     var lich = ViewBag.Lich as IEnumerable<HopDong> ?? Enumerable.Empty<HopDong>();
     var photos = ViewBag.Anh as List<string> ?? new List<string>();
+    var lichSuBaoTri = ViewBag.LichSuBaoTri as List<RentalCamera.ViewModels.LichSuBaoTriVM>
+        ?? new List<RentalCamera.ViewModels.LichSuBaoTriVM>();
+    var canEdit = ViewBag.CanEdit as bool? ?? false;
+    var canManage = ViewBag.CanManage as bool? ?? false;
+
+    string PenaltyLabel(string? s) => s switch
+    {
+        "CHO_XAC_NHAN" => "Chờ xác nhận",
+        "DA_XAC_NHAN" => "Đã xác nhận",
+        "DA_THANH_TOAN" => "Đã thanh toán",
+        "HUY" => "Đã hủy",
+        _ => s ?? ""
+    };
 
     var tenMay = Model.DongMay?.TenDongMay ?? "Thiết bị";
     var thuongHieu = Model.DongMay?.ThuongHieu?.TenThuongHieu ?? "Chưa cập nhật";
@@ -13,12 +26,13 @@
     string StatusLabel(string? status) => status switch
     {
         "SAN_SANG" => "Sẵn sàng",
+        "DU_PHONG" => "Dự phòng",
         "DANG_GIU" => "Đang giữ",
         "DANG_THUE" => "Đang thuê",
         "BAO_TRI" => "Bảo trì",
         "HONG" => "Hỏng",
         "NGUNG_KINH_DOANH" => "Ngừng kinh doanh",
-        _ => status?.Replace("_", " ") ?? "Chưa xác định"
+        _ => (string.IsNullOrWhiteSpace(status) ? "Chưa xác định" : NhanHienThi.Ma(status))
     };
 
     string StatusClass(string? status) => status switch
@@ -26,6 +40,7 @@
         "SAN_SANG" => "available",
         "DANG_THUE" => "renting",
         "DANG_GIU" => "reserved",
+        "DU_PHONG" => "reserved",
         "BAO_TRI" => "maintenance",
         "HONG" => "broken",
         _ => "inactive"
@@ -33,7 +48,7 @@
 
     var giaThue = Model.DongMay?.GiaThueNgay ?? 0;
     var tienCoc = Model.DongMay?.TienCoc ?? 0;
-    var giamGia = Model.DongMay?.PhanTramGiamGia ?? 0;
+    var giam = ViewBag.GiamGia as RentalCamera.Services.GiamGiaHienThi;
 }
 
 <div class="device-details-page">
@@ -74,12 +89,15 @@
                 Danh sách
             </a>
 
+            @if (canEdit)
+            {
             <a asp-action="Edit"
                asp-route-id="@Model.MaThietBi"
                class="btn btn-primary">
                 <i class="bi bi-pencil-square"></i>
                 Chỉnh sửa
             </a>
+            }
 
         </div>
 
@@ -250,16 +268,20 @@
                     </span>
 
                     <strong class="device-discount">
-                        @giamGia.ToString("0.##")%
+                        @RentalCamera.Services.GiamGiaDongMay.HienThi(Model.DongMay, giam)
                     </strong>
+                    <small class="d-block text-muted">@giam?.MoTaThoiGian()</small>
                 </div>
 
+                @if (canEdit)
+                {
                 <a asp-action="Edit"
                    asp-route-id="@Model.MaThietBi"
                    class="btn btn-primary w-100 mt-3">
                     <i class="bi bi-pencil"></i>
                     Chỉnh sửa thông tin
                 </a>
+                }
 
                 <small class="device-price-note">
                     Giá thuê và tiền cọc được quản lý theo dòng máy.
@@ -313,7 +335,15 @@
                     </div>
                 </div>
 
-                @if (!lich.Any())
+                @if (!canEdit)
+                {
+                    <div class="device-rental-empty">
+                        <i class="bi bi-lock"></i>
+                        <h4>Thiết bị thuộc chi nhánh khác</h4>
+                        <p>Bạn chỉ xem được lịch thuê của thiết bị thuộc chi nhánh mình.</p>
+                    </div>
+                }
+                else if (!lich.Any())
                 {
                     <div class="device-rental-empty">
                         <i class="bi bi-calendar2-check"></i>
@@ -351,6 +381,9 @@
                                         @h.ThoiGianTraDuKien.ToString("dd/MM/yyyy HH:mm")
                                     </div>
 
+                                    @* Hợp đồng chi nhánh khác: nhân viên không mở được nên ẩn link *@
+                                    @if (canEdit)
+                                    {
                                     <a asp-controller="DonThue"
                                        asp-action="Details"
                                        asp-route-id="@h.MaHopDong"
@@ -358,6 +391,7 @@
                                         Xem hợp đồng
                                         <i class="bi bi-arrow-right"></i>
                                     </a>
+                                    }
 
                                 </div>
 
@@ -368,12 +402,137 @@
                 }
 
             </section>
+            <!-- LỊCH SỬ BẢO TRÌ / HƯ HỎNG -->
+            <section class="device-card" id="lich-su-bao-tri">
+
+                <div class="device-card-heading">
+                    <div>
+                        <h3>
+                            <i class="bi bi-tools"></i>
+                            Lịch sử bảo trì &amp; hư hỏng
+                        </h3>
+                        <p>Từng lần bảo trì, hư hỏng / thiếu phụ kiện khi nhận lại và phiếu bồi thường liên quan.</p>
+                    </div>
+                </div>
+
+                @if (canEdit)
+                {
+                    var soLanThue = ViewBag.SoLanThueTuBaoTri as int? ?? 0;
+                    var denHan = soLanThue >= BaoTriDinhKy.SoLanThueToiDa;
+                    <div class="alert @(denHan ? "alert-warning" : "alert-info") py-2 mb-3">
+                        <i class="bi bi-arrow-repeat"></i>
+                        Đã cho thuê <strong>@soLanThue/@BaoTriDinhKy.SoLanThueToiDa</strong> lần kể từ lần bảo trì gần nhất.
+                        @if (denHan)
+                        {
+                            <span>Thiết bị phải bảo trì trước khi cho thuê tiếp.</span>
+                        }
+                    </div>
+                }
+
+                @if (Model.TrangThai is "BAO_TRI" or "HONG")
+                {
+                    <div class="alert alert-warning py-2 mb-3">
+                        <i class="bi bi-exclamation-triangle"></i>
+                        Hiện tại: <strong>@StatusLabel(Model.TrangThai)</strong>
+                        @if (!string.IsNullOrWhiteSpace(Model.TinhTrang))
+                        {
+                            <span> — @NhanHienThi.Ma(Model.TinhTrang)</span>
+                        }
+                    </div>
+                }
+
+                @if (!canEdit)
+                {
+                    <div class="device-rental-empty">
+                        <i class="bi bi-lock"></i>
+                        <h4>Thiết bị thuộc chi nhánh khác</h4>
+                        <p>Bạn chỉ xem được lịch sử của thiết bị thuộc chi nhánh mình.</p>
+                    </div>
+                }
+                else if (!lichSuBaoTri.Any())
+                {
+                    <div class="device-rental-empty">
+                        <i class="bi bi-shield-check"></i>
+                        <h4>Chưa có lịch sử bảo trì</h4>
+                        <p>Thiết bị chưa ghi nhận hư hỏng hay thiếu phụ kiện nào.</p>
+                    </div>
+                }
+                else
+                {
+                    <div class="device-rental-list">
+                        @foreach (var b in lichSuBaoTri)
+                        {
+                            <div class="device-rental-item">
+                                <div class="device-rental-dot"></div>
+                                <div class="device-rental-content">
+
+                                    <div class="device-rental-top">
+                                        <strong>@b.TieuDe</strong>
+                                        @if (b.Loai == "PHIEU_PHAT")
+                                        {
+                                            <span class="device-status @(b.TrangThai == "HUY" ? "inactive" : "maintenance")">
+                                                @PenaltyLabel(b.TrangThai)
+                                            </span>
+                                        }
+                                    </div>
+
+                                    <div class="device-rental-date">
+                                        <i class="bi bi-calendar-event"></i>
+                                        @(b.ThoiGian?.ToString("dd/MM/yyyy HH:mm") ?? "—")
+                                        @if (b.SoTien.HasValue)
+                                        {
+                                            <span class="ms-2"><i class="bi bi-cash"></i> @b.SoTien.Value.ToString("N0") đ</span>
+                                        }
+                                    </div>
+
+                                    @if (!string.IsNullOrWhiteSpace(b.MoTa))
+                                    {
+                                        <div class="device-rental-date">
+                                            <i class="bi bi-chat-left-text"></i>
+                                            @b.MoTa
+                                        </div>
+                                    }
+
+                                    @if (b.Anh.Any())
+                                    {
+                                        <div class="d-flex flex-wrap gap-2 my-2">
+                                            @foreach (var img in b.Anh.Take(6))
+                                            {
+                                                var imgUrl = RentalCamera.Controllers.SnapLeaseController.DuongDanHienThiAnh(img);
+                                                <a href="@imgUrl" target="_blank" rel="noopener">
+                                                    <img src="@imgUrl" alt="Ảnh hư hỏng" loading="lazy" data-no-fallback="true"
+                                                         style="width:64px;height:64px;object-fit:cover;border-radius:8px" />
+                                                </a>
+                                            }
+                                        </div>
+                                    }
+
+                                    @if (canEdit && !string.IsNullOrWhiteSpace(b.MaHopDong))
+                                    {
+                                        <a asp-controller="DonThue"
+                                           asp-action="Details"
+                                           asp-route-id="@b.MaHopDong"
+                                           class="device-rental-link">
+                                            Hợp đồng @b.MaHopDong
+                                            <i class="bi bi-arrow-right"></i>
+                                        </a>
+                                    }
+
+                                </div>
+                            </div>
+                        }
+                    </div>
+                }
+
+            </section>
 
         </div>
 
     </div>
 
-    <!-- DELETE -->
+    <!-- DELETE: chỉ Admin -->
+    @if (canManage)
+    {
     <section class="device-delete-section">
 
         <div>
@@ -389,7 +548,7 @@
 
         <form method="post"
               asp-action="Delete"
-              onsubmit="return confirm('Bạn chắc chắn muốn xóa thiết bị này?')">
+              data-confirm="Bạn chắc chắn muốn xóa thiết bị này?">
 
             @Html.AntiForgeryToken()
 
@@ -405,6 +564,7 @@
         </form>
 
     </section>
+    }
 
 </div>
 

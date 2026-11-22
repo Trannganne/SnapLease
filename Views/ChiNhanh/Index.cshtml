@@ -1,8 +1,9 @@
-@model List<CuaHang>
+﻿@model List<CuaHang>
 @using RentalCamera.Models
 
 @{
     ViewData["Title"] = "Quản lý chi nhánh";
+    var isAdmin = Context.Session.GetString("Role") == "ADMIN";
 
     var deviceCounts = ViewBag.DeviceCounts as Dictionary<string, int>
                        ?? new Dictionary<string, int>();
@@ -17,9 +18,8 @@
     string StatusLabel(string? status) => status switch
     {
         "HOAT_DONG" => "HOẠT ĐỘNG",
-        "TAM_NGUNG" => "TẠM NGỪNG",
-        "NGUNG_HOAT_DONG" => "NGỪNG HOẠT ĐỘNG",
-        _ => (status ?? "CHƯA CẬP NHẬT").Replace("_", " ")
+        "TAM_KHOA" => "NGỪNG HOẠT ĐỘNG",
+        _ => NhanHienThi.Ma(status ?? "CHƯA CẬP NHẬT")
     };
 
     bool IsActive(string? status) =>
@@ -28,6 +28,9 @@
 
 <link rel="stylesheet"
       href="~/css/pages/chinhanh-modern.css"
+      asp-append-version="true" />
+<link rel="stylesheet"
+      href="~/css/pages/chinhanh-table.css"
       asp-append-version="true" />
 
 <div class="branch-page">
@@ -85,6 +88,8 @@
 
         </div>
 
+        @if (isAdmin)
+        {
         <div class="branch-add-wrapper">
             <button type="button"
                   class="branch-add-btn"
@@ -96,6 +101,7 @@
 
             </button>
         </div>
+        }
 
     </div>
 
@@ -129,151 +135,84 @@
     </div>
 
     <!-- DANH SÁCH CHI NHÁNH -->
-    <div class="branch-grid">
-
-        @foreach (var b in Model)
-        {
-            int deviceCount = deviceCounts.GetValueOrDefault(b.MaCuaHang);
-            int staffCount = staffCounts.GetValueOrDefault(b.MaCuaHang);
-
-            bool isActive = IsActive(b.TrangThai);
-
-            <article class="branch-card">
-
-                <!-- HEADER CARD -->
-                <div class="branch-card-header">
-
-                    <div class="branch-shop-icon">
-                        <i class="bi bi-shop"></i>
-                    </div>
-
-                    <span class="branch-status @(isActive ? "active" : "inactive")">
-
-                        <span class="branch-status-dot"></span>
-
-                        @StatusLabel(b.TrangThai)
-
-                    </span>
-
-                </div>
-
-                <!-- TÊN CHI NHÁNH -->
-                <div class="branch-card-title">
-
-                    <h3>@b.TenCuaHang</h3>
-
-                    <span>@b.MaCuaHang</span>
-
-                </div>
-
-                <!-- THÔNG TIN LIÊN HỆ -->
-                <div class="branch-contact">
-
-                    <div class="branch-contact-row">
-
-                        <div class="branch-contact-icon">
-                            <i class="bi bi-geo-alt"></i>
-                        </div>
-
-                        <div class="branch-contact-info">
-
-                            <span>Địa chỉ</span>
-
-                            <strong>
-                                @(string.IsNullOrWhiteSpace(b.DiaChi)
-                                    ? "Chưa cập nhật"
-                                    : b.DiaChi)
-                            </strong>
-
-                        </div>
-
-                    </div>
-
-                    <div class="branch-contact-row">
-
-                        <div class="branch-contact-icon">
-                            <i class="bi bi-telephone"></i>
-                        </div>
-
-                        <div class="branch-contact-info">
-
-                            <span>Số điện thoại</span>
-
-                            <strong>
-                                @(string.IsNullOrWhiteSpace(b.SoDienThoai)
-                                    ? "Chưa cập nhật"
-                                    : b.SoDienThoai)
-                            </strong>
-
-                        </div>
-
-                    </div>
-
-                </div>
-
-                <!-- THỐNG KÊ -->
-                <div class="branch-card-stats">
-
-                    <div class="branch-stat">
-
-                        <div class="branch-stat-icon equipment">
-                            <i class="bi bi-camera"></i>
-                        </div>
-
-                        <div class="branch-stat-content">
-
-                            <span>Thiết bị</span>
-
-                            <strong>
-                                @deviceCount
-                                <small>thiết bị</small>
-                            </strong>
-
-                        </div>
-
-                    </div>
-
-                    <div class="branch-stat-divider"></div>
-
-                    <div class="branch-stat">
-
-                        <div class="branch-stat-icon employees">
-                            <i class="bi bi-people"></i>
-                        </div>
-
-                        <div class="branch-stat-content">
-
-                            <span>Nhân viên</span>
-
-                            <strong>
-                                @staffCount
-                                <small>nhân viên</small>
-                            </strong>
-
-                        </div>
-
-                    </div>
-
-                </div>
-
-                <!-- NÚT CHI TIẾT -->
-                <a asp-controller="ChiNhanh"
-                   asp-action="Details"
-                   asp-route-id="@b.MaCuaHang"
-                   class="branch-detail-btn">
-
-                    <i class="bi bi-eye"></i>
-
-                    <span>Xem chi nhánh</span>
-
-                    <i class="bi bi-chevron-right"></i>
-
-                </a>
-
-            </article>
-        }
-
+    @if (Model.Count > 0)
+    {
+    <div class="branch-table-card">
+        <div class="branch-table-scroll">
+            <table class="branch-table">
+                <thead>
+                    <tr>
+                        <th scope="col">Chi nhánh</th>
+                        <th scope="col">Địa chỉ</th>
+                        <th scope="col">Số điện thoại</th>
+                        <th scope="col" class="is-number">Thiết bị</th>
+                        <th scope="col" class="is-number">Nhân viên</th>
+                        <th scope="col">Trạng thái</th>
+                        <th scope="col" class="is-actions">Thao tác</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var b in Model)
+                    {
+                        <tr>
+                            <td>
+                                <span class="branch-table-name">@b.TenCuaHang</span>
+                                <span class="branch-table-code">@b.MaCuaHang</span>
+                            </td>
+                            <td>@(string.IsNullOrWhiteSpace(b.DiaChi) ? "Chưa cập nhật" : b.DiaChi)</td>
+                            <td>@(string.IsNullOrWhiteSpace(b.SoDienThoai) ? "Chưa cập nhật" : b.SoDienThoai)</td>
+                            <td class="is-number">@deviceCounts.GetValueOrDefault(b.MaCuaHang)</td>
+                            <td class="is-number">@staffCounts.GetValueOrDefault(b.MaCuaHang)</td>
+                            <td>
+                                <span class="branch-status @(IsActive(b.TrangThai) ? "active" : "inactive")">
+                                    <span class="branch-status-dot"></span>
+                                    @StatusLabel(b.TrangThai)
+                                </span>
+                            </td>
+                            <td class="is-actions">
+                                <span class="branch-table-actions">
+                                    <a asp-controller="ChiNhanh"
+                                       asp-action="Details"
+                                       asp-route-id="@b.MaCuaHang"
+                                       class="btn btn-sm btn-outline-primary">
+                                        <i class="bi bi-eye"></i>
+                                        Xem
+                                    </a>
+                                    @if (isAdmin)
+                                    {
+                                        <a asp-controller="LichThue"
+                                           asp-action="Index"
+                                           asp-route-chiNhanh="@b.MaCuaHang"
+                                           class="btn btn-sm btn-outline-info"
+                                           title="Lịch đặt thiết bị của @b.TenCuaHang">
+                                            <i class="bi bi-calendar-week"></i>
+                                            Lịch
+                                        </a>
+                                        <a asp-controller="DonThue"
+                                           asp-action="Index"
+                                           asp-route-chiNhanh="@b.MaCuaHang"
+                                           class="btn btn-sm btn-outline-info"
+                                           title="Hợp đồng của @b.TenCuaHang">
+                                            <i class="bi bi-file-earmark-text"></i>
+                                            Hợp đồng
+                                        </a>
+                                        <a asp-controller="ChiNhanh"
+                                           asp-action="Edit"
+                                           asp-route-id="@b.MaCuaHang"
+                                           class="btn btn-sm btn-outline-secondary">
+                                            <i class="bi bi-pencil-square"></i>
+                                            Sửa
+                                        </a>
+                                    }
+                                </span>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
     </div>
+    }
 
     <!-- KHÔNG CÓ DỮ LIỆU -->
     @if (Model.Count == 0)
@@ -303,6 +242,8 @@
     }
 
 </div>
+@if (isAdmin)
+{
 <div class="modal fade"
      id="createBranchModal"
      tabindex="-1"
@@ -369,7 +310,7 @@
                         </div>
 
                         <div class="col-12">
-                            <label class="form-label">Mô tả</label>
+                            <label class="form-label">Mô tả <span class="text-muted small">(không bắt buộc)</span></label>
                             <textarea name="MoTa"
                                       class="form-control"
                                       rows="3"></textarea>
@@ -402,3 +343,4 @@
     </div>
 
 </div>
+}

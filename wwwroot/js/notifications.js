@@ -12,6 +12,40 @@ document.addEventListener("DOMContentLoaded", () => {
         'input[name="__RequestVerificationToken"]'
     )?.value;
 
+    const POLL_MS = 15000;
+    const TOAST_MS = 8000;
+    const MAX_TOASTS = 3;
+    const SEEN_KEY = "slNotificationSeen";
+    const TAB_KEY = "slNotificationTab";
+
+    // Phân loại thông báo theo mã sự kiện trước, rồi theo loại
+    const CATEGORIES = [
+        { key: "all", label: "Tất cả" },
+        { key: "ban-giao", label: "Bàn giao" },
+        { key: "nhan-tra", label: "Nhận trả" },
+        { key: "hop-dong", label: "Hợp đồng" },
+        { key: "thanh-toan", label: "Thanh toán" },
+        { key: "gia-han", label: "Gia hạn" },
+        { key: "khac", label: "Khác" }
+    ];
+    function categoryOf(item) {
+        const code = String(item.eventCode ?? item.EventCode ?? "");
+        const type = String(item.loai ?? item.Loai ?? "");
+        if (code.startsWith("STORE_HANDOVER") || code === "CONTRACT_AWAITING_HANDOVER" || type === "BAN_GIAO") return "ban-giao";
+        if (code.startsWith("STORE_RETURN") || code.startsWith("RETURN_")) return "nhan-tra";
+        if (type === "THANH_TOAN" || type === "HOAN_TIEN") return "thanh-toan";
+        if (type === "GIA_HAN") return "gia-han";
+        if (type === "HOP_DONG") return "hop-dong";
+        return "khac";
+    }
+    let activeTab = sessionStorage.getItem(TAB_KEY) || "all";
+    let lastItems = [];
+    const tabs = document.createElement("div");
+    tabs.className = "sl-notification-tabs";
+    tabs.setAttribute("role", "tablist");
+    tabs.setAttribute("aria-label", "Phân loại thông báo");
+    list.before(tabs);
+
     function createTextElement(tag, className, value) {
         const element = document.createElement(tag);
         element.className = className;
@@ -19,7 +53,84 @@ document.addEventListener("DOMContentLoaded", () => {
         return element;
     }
 
-    function renderNotifications(items) {
+    const targetUrl = item => {
+        const type = item.targetType ?? item.TargetType;
+        const id = item.targetId ?? item.TargetId;
+        return type === "HOP_DONG" && id
+            ? `/DonThue/Details/${encodeURIComponent(id)}`
+            : null;
+    };
+
+    function showToast(title, content, url) {
+        let stack = document.getElementById("notificationToasts");
+        if (!stack) {
+            stack = document.createElement("div");
+            stack.id = "notificationToasts";
+            stack.className = "sl-toast-stack";
+            stack.setAttribute("role", "status");
+            stack.setAttribute("aria-live", "polite");
+            document.body.appendChild(stack);
+        }
+
+        const toast = document.createElement(url ? "a" : "div");
+        toast.className = "sl-toast";
+        if (url) toast.href = url;
+        toast.append(
+            createTextElement("strong", "", title),
+            createTextElement("span", "", content)
+        );
+        stack.appendChild(toast);
+        setTimeout(() => toast.remove(), TOAST_MS);
+    }
+
+    // Lưu theo phiên để chuyển trang không báo lại; lần đầu mở web chỉ ghi nhận, không báo dồn thông báo cũ
+    function announceNew(items) {
+        const ids = items.map(x => x.maThongBao ?? x.MaThongBao);
+        const saved = sessionStorage.getItem(SEEN_KEY);
+        sessionStorage.setItem(SEEN_KEY, JSON.stringify(ids));
+        if (saved === null) return;
+
+        const seen = new Set(JSON.parse(saved));
+        const fresh = items.filter(x =>
+            !seen.has(x.maThongBao ?? x.MaThongBao) && !(x.daDoc ?? x.DaDoc ?? false));
+
+        fresh.slice(0, MAX_TOASTS).forEach(x => showToast(
+            x.tieuDe ?? x.TieuDe ?? "Thông báo",
+            x.noiDung ?? x.NoiDung ?? "",
+            targetUrl(x)
+        ));
+        if (fresh.length > MAX_TOASTS) {
+            showToast("Thông báo mới", `Còn ${fresh.length - MAX_TOASTS} thông báo mới khác.`);
+        }
+    }
+
+    function renderTabs(items) {
+        tabs.replaceChildren();
+        CATEGORIES.forEach(cat => {
+            const inCat = cat.key === "all" ? items : items.filter(x => categoryOf(x) === cat.key);
+            if (cat.key !== "all" && cat.key !== activeTab && !inCat.length) return;
+            const unread = inCat.filter(x => !(x.daDoc ?? x.DaDoc ?? false)).length;
+            const tab = document.createElement("button");
+            tab.type = "button";
+            tab.className = "sl-notification-tab" + (cat.key === activeTab ? " active" : "");
+            tab.setAttribute("role", "tab");
+            tab.setAttribute("aria-selected", String(cat.key === activeTab));
+            tab.textContent = cat.label;
+            if (unread) tab.appendChild(createTextElement("span", "sl-notification-tab-count", unread > 99 ? "99+" : String(unread)));
+            tab.addEventListener("click", event => {
+                event.stopPropagation();
+                activeTab = cat.key;
+                sessionStorage.setItem(TAB_KEY, activeTab);
+                renderNotifications(lastItems);
+            });
+            tabs.appendChild(tab);
+        });
+    }
+
+    function renderNotifications(allItems) {
+        lastItems = allItems;
+        renderTabs(allItems);
+        const items = activeTab === "all" ? allItems : allItems.filter(x => categoryOf(x) === activeTab);
         list.replaceChildren();
 
         if (!items.length) {
@@ -27,7 +138,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 createTextElement(
                     "div",
                     "sl-notification-empty",
-                    "Bạn chưa có thông báo nào."
+                    activeTab === "all" ? "Bạn chưa có thông báo nào." : "Không có thông báo trong mục này."
                 )
             );
             return;
@@ -53,9 +164,22 @@ document.addEventListener("DOMContentLoaded", () => {
             const body = document.createElement("div");
             body.className = "sl-notification-body";
 
-            body.appendChild(
-                createTextElement("strong", "", title)
-            );
+            const titleNode = createTextElement("strong", "", title);
+            const catLabel = CATEGORIES.find(x => x.key === categoryOf(item))?.label;
+            if (activeTab === "all" && catLabel) {
+                body.appendChild(createTextElement("span", "sl-notification-cat sl-cat-" + categoryOf(item), catLabel));
+            }
+            const url = targetUrl(item);
+
+            if (url) {
+                const link = document.createElement("a");
+                link.href = url;
+                link.className = "sl-notification-link";
+                link.appendChild(titleNode);
+                body.appendChild(link);
+            } else {
+                body.appendChild(titleNode);
+            }
 
             body.appendChild(
                 createTextElement("p", "", content)
@@ -131,10 +255,9 @@ document.addEventListener("DOMContentLoaded", () => {
             const items = data.duLieu ?? data.DuLieu ?? [];
 
             renderNotifications(items);
+            announceNew(items);
 
-            const unread = items.filter(
-                x => !(x.daDoc ?? x.DaDoc ?? false)
-            ).length;
+            const unread = data.chuaDoc ?? data.ChuaDoc ?? 0;
 
             badge.textContent = unread > 99 ? "99+" : unread;
             badge.hidden = unread === 0;
@@ -183,8 +306,12 @@ document.addEventListener("DOMContentLoaded", () => {
 
     loadNotifications();
 
-    // Kiểm tra thông báo mới mỗi 60 giây.
     setInterval(() => {
         if (!document.hidden) loadNotifications();
-    }, 60000);
+    }, POLL_MS);
+
+    // Quay lại tab thì cập nhật ngay, không chờ tới lượt kiểm tra kế tiếp
+    document.addEventListener("visibilitychange", () => {
+        if (!document.hidden) loadNotifications();
+    });
 });

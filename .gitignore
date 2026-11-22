@@ -29,3 +29,6 @@ firebase-admin.json
 
 # Dependencies
 node_modules/
+# Runtime data (du lieu chay thu, anh tai len)
+App_Data/
+wwwroot/uploads/

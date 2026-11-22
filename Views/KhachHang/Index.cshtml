@@ -10,12 +10,12 @@
     <div class="customer-page-heading">
         <div>
             <h2>Danh sách khách hàng</h2>
-            <p>Quản lý thông tin và tra cứu khách hàng trong hệ thống</p>
+            <p>@(ViewBag.IsAdmin == true ? "Quản lý thông tin và tra cứu khách hàng trong hệ thống" : "Tra cứu khách hàng đã giao dịch tại chi nhánh của bạn")</p>
         </div>
 
         <div class="customer-total">
             <i class="bi bi-people"></i>
-            <span>@Model.Count() khách hàng</span>
+            <span>@((ViewBag.PhanTrang as RentalCamera.ViewModels.PhanTrangVM)?.Tong ?? Model.Count()) khách hàng</span>
         </div>
     </div>
 
@@ -36,6 +36,7 @@
 
                     <input type="text"
                            name="q"
+                           aria-label="Tìm theo tên, số điện thoại hoặc email"
                            value="@Context.Request.Query["q"]"
                            placeholder="Tìm theo tên, số điện thoại, email..." />
                 </div>
@@ -47,6 +48,14 @@
                 <button type="submit" class="btn btn-primary">
                     <i class="bi bi-funnel"></i>
                     Lọc
+                </button>
+
+                <button type="submit"
+                        name="choDuyet"
+                        value="true"
+                        class="btn @(ViewBag.ChoDuyet == true ? "btn-warning" : "btn-outline-warning") text-nowrap">
+                    <i class="bi bi-person-vcard"></i>
+                    Chờ duyệt giấy tờ (@ViewBag.SoKhachChoDuyet)
                 </button>
 
                 <a asp-action="Index"
@@ -73,7 +82,7 @@
                 DANH SÁCH KHÁCH HÀNG
             </h3>
 
-            <span>@Model.Count() khách hàng</span>
+            <span>@((ViewBag.PhanTrang as RentalCamera.ViewModels.PhanTrangVM)?.Tong ?? Model.Count()) khách hàng</span>
 
         </div>
 
@@ -109,6 +118,10 @@
 
                                     <div>
                                         <strong>@customer.HoTen</strong>
+                                        @if ((ViewBag.KhachChoDuyet as List<string>)?.Contains(customer.MaKhachThue) == true)
+                                        {
+                                            <span class="badge text-bg-warning d-block mt-1">Chờ duyệt giấy tờ</span>
+                                        }
                                     </div>
 
                                 </div>
@@ -158,6 +171,8 @@
             </table>
 
         </div>
+
+        <partial name="_PhanTrang" />
 
     </div>
 
