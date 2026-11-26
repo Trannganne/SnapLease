@@ -1,4 +1,9 @@
 class AuthValidation {
+  static String? googlePhoneError(String value) =>
+      RegExp(r'^[0-9]{9,15}$').hasMatch(value.trim())
+          ? null
+          : 'Số điện thoại phải gồm 9–15 chữ số.';
+
   static const passwordRule =
       'Mật khẩu phải có 8–128 ký tự, gồm chữ hoa, chữ thường, chữ số và ký tự đặc biệt.';
 

@@ -381,7 +381,13 @@ class AppRouter {
                 state.uri.queryParameters['maThanhToan'] ??
                 state.uri.queryParameters['paymentId'] ??
                 '';
-            return PaymentResultPage(paymentId: paymentId);
+            return PaymentResultPage(
+              paymentId: paymentId,
+              initialContract:
+                  state.extra is ContractModel
+                      ? state.extra as ContractModel
+                      : null,
+            );
           },
         ),
         GoRoute(

@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../../../../core/constants/app_colors.dart';
+import '../../../../core/constants/app_sizes.dart';
 import '../../../../core/widgets/app_text.dart';
 
 class AuthHeaderWidget extends StatelessWidget {
@@ -9,6 +11,7 @@ class AuthHeaderWidget extends StatelessWidget {
   final Color? badgeBgColor;
   final Color? badgeTextColor;
   final bool prominentIcon;
+  final bool useLightLogoBackgroundInDarkMode;
 
   const AuthHeaderWidget({
     super.key,
@@ -19,24 +22,41 @@ class AuthHeaderWidget extends StatelessWidget {
     this.badgeBgColor,
     this.badgeTextColor,
     this.prominentIcon = false,
+    this.useLightLogoBackgroundInDarkMode = false,
   });
 
   @override
   Widget build(BuildContext context) {
+    final logo = Image.asset(
+      'assets/images/logo.png',
+      height: 48,
+      errorBuilder:
+          (context, error, stackTrace) => Icon(
+            Icons.camera_alt,
+            size: 48,
+            color: Theme.of(context).colorScheme.primary,
+          ),
+    );
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         // Logo SNAPLEASE
-        Image.asset(
-          'assets/images/logo.png',
-          height: 48,
-          errorBuilder:
-              (context, error, stackTrace) => Icon(
-                Icons.camera_alt,
-                size: 48,
-                color: Theme.of(context).colorScheme.primary,
-              ),
-        ),
+        if (useLightLogoBackgroundInDarkMode &&
+            Theme.of(context).brightness == Brightness.dark)
+          Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSizes.spacingS,
+              vertical: AppSizes.spacingS / 2,
+            ),
+            decoration: BoxDecoration(
+              color: AppColorsLight.surface,
+              borderRadius: BorderRadius.circular(AppSizes.borderRadius),
+            ),
+            child: logo,
+          )
+        else
+          logo,
         const SizedBox(height: 16),
         if (prominentIcon) ...[
           Container(
@@ -82,12 +102,15 @@ class AuthHeaderWidget extends StatelessWidget {
                       badgeTextColor ?? Theme.of(context).colorScheme.primary,
                 ),
                 SizedBox(width: 4),
-                AppText(
-                  badgeText,
-                  color:
-                      badgeTextColor ?? Theme.of(context).colorScheme.primary,
-                  fontSize: 10,
-                  fontWeight: FontWeight.bold,
+                Flexible(
+                  child: AppText(
+                    badgeText,
+                    color:
+                        badgeTextColor ?? Theme.of(context).colorScheme.primary,
+                    fontSize: 10,
+                    fontWeight: FontWeight.bold,
+                    textAlign: TextAlign.center,
+                  ),
                 ),
               ],
             ),

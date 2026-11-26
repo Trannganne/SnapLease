@@ -21,3 +21,23 @@ class LoginSubmitted extends LoginEvent {
   @override
   List<Object?> get props => [emailOrPhone, password, rememberMe];
 }
+
+class GoogleLoginSubmitted extends LoginEvent {
+  final bool rememberMe;
+  const GoogleLoginSubmitted({this.rememberMe = false});
+
+  @override
+  List<Object?> get props => [rememberMe];
+}
+
+class GooglePhoneSubmitted extends LoginEvent {
+  final String phone;
+  const GooglePhoneSubmitted(this.phone);
+
+  @override
+  List<Object?> get props => [phone];
+}
+
+class GoogleLoginCancelled extends LoginEvent {
+  const GoogleLoginCancelled();
+}

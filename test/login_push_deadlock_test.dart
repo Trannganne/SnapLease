@@ -16,6 +16,7 @@ import 'package:rentcam/core/storage/token_storage.dart';
 import 'package:rentcam/core/widgets/primary_button.dart';
 import 'package:rentcam/core/widgets/snap_loading_view.dart';
 import 'package:rentcam/features/auth/data/auth_repository.dart';
+import 'package:rentcam/features/auth/data/google_auth_service.dart';
 import 'package:rentcam/features/auth/login/bloc/login_bloc.dart';
 import 'package:rentcam/features/auth/login/bloc/login_event.dart';
 import 'package:rentcam/features/auth/login/bloc/login_state.dart';
@@ -115,6 +116,11 @@ class _Push extends PushService {
 
   @override
   Stream<RemoteMessage> get openedMessages => fake.opened.stream;
+}
+
+class _GoogleAuth extends GoogleAuthService {
+  @override
+  Future<String?> acquireFirebaseIdToken() async => 'unit-firebase-id-token';
 }
 
 void main() {
@@ -233,6 +239,47 @@ void main() {
     await flushPush();
     return push;
   }
+
+  test(
+    'Google login uses backend session for existing FCM registration and logout',
+    () async {
+      final requests = <RequestOptions>[];
+      final messaging = _Messaging();
+      await startPush(messaging, (request) {
+        requests.add(request);
+        if (request.path == '/api/auth/google') {
+          return _json(_loginReply);
+        }
+        return request.method == 'DELETE'
+            ? _json({}, 204)
+            : _json({'id': 'UNIT_DEVICE'});
+      });
+      final bloc = LoginBloc(
+        authRepository: AuthRepository(googleAuth: _GoogleAuth()),
+      );
+      addTearDown(bloc.close);
+      final completed = bloc.stream.firstWhere(
+        (state) => state.status == LoginStatus.success,
+      );
+      bloc.add(const GoogleLoginSubmitted());
+      await completed.timeout(const Duration(seconds: 2));
+      await flushPush();
+      expect(requests.first.data, {
+        'idToken': 'unit-firebase-id-token',
+        'soDienThoai': null,
+      });
+      final registration = requests.singleWhere(
+        (request) => request.path == '/api/thong-bao/fcm-token',
+      );
+      expect(registration.headers['Authorization'], 'Bearer unit-new-session');
+      expect(registration.data, {'fid': 'unit-fid', 'platform': 'ANDROID'});
+      await TokenStorage.deleteToken();
+      await flushPush();
+      expect(requests.last.method, 'DELETE');
+      expect(requests.last.headers['Authorization'], 'Bearer unit-new-session');
+      expect(await TokenStorage.getToken(), isNull);
+    },
+  );
 
   const incoming = RemoteMessage(
     messageId: 'unit-message',

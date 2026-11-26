@@ -1,5 +1,6 @@
 import '../../../../core/widgets/snap_loading_view.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../core/constants/app_sizes.dart';
@@ -52,53 +53,88 @@ class _RegisterViewState extends State<RegisterView> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDarkMode = theme.brightness == Brightness.dark;
+    final bodyColor =
+        isDarkMode ? theme.colorScheme.onSurface : const Color(0xFF121C2A);
+    final secondaryColor =
+        isDarkMode
+            ? theme.colorScheme.onSurfaceVariant
+            : const Color(0xFF444654);
+    final linkColor =
+        isDarkMode
+            ? Color.lerp(
+              theme.colorScheme.primary,
+              theme.colorScheme.onSurface,
+              0.5,
+            )!
+            : const Color(0xFF1D39C4);
+
+    final appBarContent = Container(
+      decoration: BoxDecoration(
+        color:
+            isDarkMode
+                ? theme.scaffoldBackgroundColor
+                : const Color.fromRGBO(248, 249, 255, 0.8),
+        boxShadow:
+            isDarkMode
+                ? null
+                : [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.05),
+                    blurRadius: 4,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
+      ),
+      child: SafeArea(
+        child: Row(
+          children: [
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () {
+                context.go('/login');
+              },
+              child: Container(
+                width: 44,
+                height: 44,
+                alignment: Alignment.center,
+                child: Icon(
+                  Icons.arrow_back_ios_new,
+                  size: 16,
+                  color: bodyColor,
+                ),
+              ),
+            ),
+            Expanded(
+              child: AppText(
+                'Đăng Ký',
+                fontSize: 20,
+                fontWeight: FontWeight.bold,
+                color: bodyColor,
+                textAlign: TextAlign.center,
+              ),
+            ),
+            const SizedBox(width: 44), // To balance the title
+          ],
+        ),
+      ),
+    );
+
     return Scaffold(
       appBar: PreferredSize(
         preferredSize: const Size.fromHeight(56),
-        child: Container(
-          decoration: BoxDecoration(
-            color: const Color.fromRGBO(248, 249, 255, 0.8),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.05),
-                blurRadius: 4,
-                offset: const Offset(0, 2),
-              ),
-            ],
-          ),
-          child: SafeArea(
-            child: Row(
-              children: [
-                GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () {
-                    context.go('/login');
-                  },
-                  child: Container(
-                    width: 44,
-                    height: 44,
-                    alignment: Alignment.center,
-                    child: const Icon(
-                      Icons.arrow_back_ios_new,
-                      size: 16,
-                      color: Color(0xFF121C2A),
-                    ),
+        child:
+            isDarkMode
+                ? AnnotatedRegion<SystemUiOverlayStyle>(
+                  value: SystemUiOverlayStyle(
+                    statusBarColor: theme.scaffoldBackgroundColor,
+                    statusBarIconBrightness: Brightness.light,
+                    statusBarBrightness: Brightness.dark,
                   ),
-                ),
-                const Expanded(
-                  child: AppText(
-                    'Đăng Ký',
-                    fontSize: 20,
-                    fontWeight: FontWeight.bold,
-                    color: Color(0xFF121C2A),
-                    textAlign: TextAlign.center,
-                  ),
-                ),
-                const SizedBox(width: 44), // To balance the title
-              ],
-            ),
-          ),
-        ),
+                  child: appBarContent,
+                )
+                : appBarContent,
       ),
       body: GestureDetector(
         onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
@@ -135,6 +171,7 @@ class _RegisterViewState extends State<RegisterView> {
                     children: [
                       SizedBox(height: 32),
                       const AuthHeaderWidget(
+                        useLightLogoBackgroundInDarkMode: true,
                         badgeText: 'CỘNG ĐỒNG SÁNG TẠO',
                         badgeIcon: Icons.camera_enhance_outlined,
                         title: 'Tạo tài khoản',
@@ -224,16 +261,16 @@ class _RegisterViewState extends State<RegisterView> {
                             ),
                             child: Row(
                               children: [
-                                const Icon(
+                                Icon(
                                   Icons.info_outline,
                                   size: 14,
-                                  color: Color(0xFF444654),
+                                  color: secondaryColor,
                                 ),
                                 const SizedBox(width: 4),
-                                const Expanded(
+                                Expanded(
                                   child: AppText(
                                     'Mật khẩu phải có ít nhất 8 ký tự, bao gồm chữ hoa, chữ thường, số và ký tự đặc biệt.',
-                                    color: Color(0xFF444654),
+                                    color: secondaryColor,
                                     fontSize: 11,
                                   ),
                                 ),
@@ -285,19 +322,19 @@ class _RegisterViewState extends State<RegisterView> {
                           Expanded(
                             child: RichText(
                               text: TextSpan(
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 12,
                                   height:
                                       1.4, // approximately 16-17px line height
-                                  color: Color(0xFF121C2A),
+                                  color: bodyColor,
                                   fontFamily: 'Roboto',
                                 ),
                                 children: [
                                   const TextSpan(text: 'Tôi đồng ý với '),
                                   TextSpan(
                                     text: 'Điều khoản sử dụng',
-                                    style: const TextStyle(
-                                      color: Color(0xFF1D39C4),
+                                    style: TextStyle(
+                                      color: linkColor,
                                       decoration: TextDecoration.underline,
                                       fontWeight: FontWeight.w500,
                                     ),
@@ -310,8 +347,8 @@ class _RegisterViewState extends State<RegisterView> {
                                   const TextSpan(text: ' và '),
                                   TextSpan(
                                     text: 'Chính sách bảo mật',
-                                    style: const TextStyle(
-                                      color: Color(0xFF1D39C4),
+                                    style: TextStyle(
+                                      color: linkColor,
                                       decoration: TextDecoration.underline,
                                       fontWeight: FontWeight.w500,
                                     ),
@@ -392,9 +429,9 @@ class _RegisterViewState extends State<RegisterView> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          const AppText(
+                          AppText(
                             'Đã có tài khoản?',
-                            color: Color(0xFF444654),
+                            color: secondaryColor,
                             fontSize: 14,
                           ),
                           const SizedBox(width: 6),
@@ -402,9 +439,9 @@ class _RegisterViewState extends State<RegisterView> {
                             onTap: () {
                               context.go('/login');
                             },
-                            child: const AppText(
+                            child: AppText(
                               'Đăng nhập',
-                              color: Color(0xFF1D39C4),
+                              color: linkColor,
                               fontWeight: FontWeight.bold,
                               fontSize: 14,
                             ),
@@ -414,32 +451,32 @@ class _RegisterViewState extends State<RegisterView> {
                       const SizedBox(height: 32),
 
                       // Info Row
-                      const Row(
+                      Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           Icon(
                             Icons.shield_outlined,
                             size: 14,
-                            color: Color(0xFF444654),
+                            color: secondaryColor,
                           ),
-                          SizedBox(width: 4),
+                          const SizedBox(width: 4),
                           AppText(
                             'Bảo mật 100%',
-                            color: Color(0xFF444654),
+                            color: secondaryColor,
                             fontSize: 11,
                           ),
-                          SizedBox(width: 8),
-                          AppText('•', color: Color(0xFF444654), fontSize: 11),
-                          SizedBox(width: 8),
+                          const SizedBox(width: 8),
+                          AppText('•', color: secondaryColor, fontSize: 11),
+                          const SizedBox(width: 8),
                           Icon(
                             Icons.speed_outlined,
                             size: 14,
-                            color: Color(0xFF444654),
+                            color: secondaryColor,
                           ),
-                          SizedBox(width: 4),
+                          const SizedBox(width: 4),
                           AppText(
                             'Xác thực nhanh',
-                            color: Color(0xFF444654),
+                            color: secondaryColor,
                             fontSize: 11,
                           ),
                         ],

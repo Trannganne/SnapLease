@@ -3,11 +3,78 @@ import 'dart:io' show HttpDate;
 import '../../../core/network/api_client.dart';
 import '../../../core/network/customer_error_message.dart';
 import '../../../core/storage/token_storage.dart';
+import 'google_auth_service.dart';
 
 class AuthRepository {
   final Dio _dio;
+  final GoogleAuthService _googleAuth;
+  String? _pendingGoogleIdToken;
+  int _googleAttempt = 0;
 
-  AuthRepository({Dio? dio}) : _dio = dio ?? ApiClient.instance;
+  AuthRepository({Dio? dio, GoogleAuthService? googleAuth})
+    : _dio = dio ?? ApiClient.instance,
+      _googleAuth = googleAuth ?? GoogleAuthService.instance;
+
+  void cancelGoogleLogin() {
+    _googleAttempt++;
+    _pendingGoogleIdToken = null;
+  }
+
+  Future<Map<String, dynamic>?> startGoogleLogin() async {
+    cancelGoogleLogin();
+    final attempt = _googleAttempt;
+    final token = await _googleAuth.acquireFirebaseIdToken();
+    // Closing the login page while the chooser is open cancels the exchange.
+    if (token == null || attempt != _googleAttempt) return null;
+    _pendingGoogleIdToken = token;
+    return _exchangeGoogleToken();
+  }
+
+  Future<Map<String, dynamic>> confirmGooglePhone(String phone) =>
+      _exchangeGoogleToken(phone: phone);
+
+  Future<Map<String, dynamic>> _exchangeGoogleToken({String? phone}) async {
+    final token = _pendingGoogleIdToken;
+    if (token == null) throw const GoogleLoginFailure();
+    try {
+      final response = await _dio.post(
+        '/api/auth/google',
+        data: {'idToken': token, 'soDienThoai': phone},
+        options: Options(extra: {ApiClient.boundSession: true}),
+      );
+      final data = response.data;
+      if (response.statusCode != 200 ||
+          data is! Map ||
+          data['accessToken'] is! String ||
+          (data['accessToken'] as String).trim().isEmpty ||
+          (data['maTaiKhoan'] != null && data['maTaiKhoan'] is! String)) {
+        throw const GoogleLoginFailure();
+      }
+      cancelGoogleLogin();
+      return Map<String, dynamic>.from(data);
+    } on DioException catch (error) {
+      final status = error.response?.statusCode;
+      final data = error.response?.data;
+      final code = data is Map ? data['code'] : null;
+      if ((status == 400 && code == 'PHONE_REQUIRED_FOR_GOOGLE_SIGNUP') ||
+          (status == 409 && code == 'PHONE_ALREADY_USED' && phone != null)) {
+        // Keep the token in memory only while waiting for explicit confirmation.
+        throw GoogleLoginFailure(code: code as String);
+      }
+      cancelGoogleLogin();
+      throw GoogleLoginFailure(
+        kind:
+            status == 503
+                ? GoogleLoginFailureKind.unavailable
+                : error.response == null
+                ? GoogleLoginFailureKind.network
+                : GoogleLoginFailureKind.rejected,
+      );
+    } catch (_) {
+      cancelGoogleLogin();
+      rethrow;
+    }
+  }
 
   Future<ContactUpdateResult> updateContact({
     required String email,
