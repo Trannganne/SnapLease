@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rentcam/core/formatters/app_money_formatter.dart';
@@ -39,23 +40,27 @@ class _Contracts extends ContractListBloc {
   );
 }
 
-ContractSummaryModel _contract(String originalStatus, ContractStatus status) =>
-    ContractSummaryModel(
-      id: 'OFFLINE-$originalStatus',
-      status: status,
-      originalStatus: originalStatus,
-      imagePath: '',
-      deviceName: 'Máy ảnh thử nghiệm',
-      packageInfo: '1 thiết bị',
-      pickupDate: DateTime(2026, 11, 10),
-      returnDate: DateTime(2026, 11, 12),
-      branchName: 'Chi nhánh thử nghiệm',
-      totalAmount: 1234567890,
-      extension:
-          originalStatus == 'DANG_THUE'
-              ? const ExtensionSummary(id: 'OFFLINE-APPENDIX', status: 'CHO_KY')
-              : null,
-    );
+ContractSummaryModel _contract(
+  String originalStatus,
+  ContractStatus status, {
+  num totalAmount = 1234567890,
+  String? extensionStatus = 'CHO_KY',
+}) => ContractSummaryModel(
+  id: 'OFFLINE-$originalStatus',
+  status: status,
+  originalStatus: originalStatus,
+  imagePath: '',
+  deviceName: 'Máy ảnh thử nghiệm',
+  packageInfo: '1 thiết bị',
+  pickupDate: DateTime(2026, 11, 10),
+  returnDate: DateTime(2026, 11, 12),
+  branchName: 'Chi nhánh thử nghiệm',
+  totalAmount: totalAmount,
+  extension:
+      originalStatus == 'DANG_THUE' && extensionStatus != null
+          ? ExtensionSummary(id: 'OFFLINE-APPENDIX', status: extensionStatus)
+          : null,
+);
 
 Widget _app(_Contracts bloc, {double textScale = 1}) => MaterialApp(
   theme: AppTheme.lightTheme,
@@ -73,6 +78,15 @@ Widget _app(_Contracts bloc, {double textScale = 1}) => MaterialApp(
 );
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() async {
+    final fonts =
+        FontLoader('Roboto')
+          ..addFont(rootBundle.load('assets/fonts/Roboto-Regular.ttf'))
+          ..addFont(rootBundle.load('assets/fonts/Roboto-Bold.ttf'));
+    await fonts.load();
+  });
+
   final contracts = [
     _contract('CHO_KY', ContractStatus.pending),
     _contract('DA_KY', ContractStatus.pending),
@@ -185,7 +199,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  for (final width in [320.0, 390.0]) {
+  for (final width in [320.0, 390.0, 600.0]) {
     testWidgets(
       'contract costs and actions align without overflow at ${width}px',
       (tester) async {
@@ -230,8 +244,12 @@ void main() {
             final bounds = tester.getRect(button);
             actionBounds = actionBounds?.expandToInclude(bounds) ?? bounds;
           }
-          expect(cost.right, lessThan(actionBounds!.left));
-          expect(cost.center.dy, closeTo(actionBounds.center.dy, 1));
+          if (actionBounds!.top < cost.bottom) {
+            expect(cost.right, lessThan(actionBounds.left));
+            expect(cost.center.dy, closeTo(actionBounds.center.dy, 1));
+          } else {
+            expect(actionBounds.top, greaterThanOrEqualTo(cost.bottom));
+          }
           expect(actionBounds.right, lessThanOrEqualTo(width - 12));
           expect(
             tester.takeException(),
@@ -242,5 +260,130 @@ void main() {
         expect(repository.reads, 0);
       },
     );
+  }
+
+  for (final scenario in [
+    (width: 390.0, scale: 1.0, amount: 1200000, stacked: true),
+    (width: 600.0, scale: 1.0, amount: 1200000, stacked: false),
+    (width: 320.0, scale: 1.0, amount: 1200000, stacked: true),
+    (width: 320.0, scale: 1.0, amount: 123456789012345678, stacked: true),
+    (width: 390.0, scale: 2.0, amount: 1200000, stacked: true),
+    (width: 320.0, scale: 2.0, amount: 1234567890123456, stacked: true),
+  ]) {
+    for (final hasExtension in [true, false]) {
+      testWidgets('footer renewal=$hasExtension at ${scenario.width}px, '
+          'text ${scenario.scale}, amount ${scenario.amount}', (tester) async {
+        tester.view.physicalSize = Size(scenario.width, 1200);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final repository = _OfflineRepository();
+        final contract = _contract(
+          'DANG_THUE',
+          ContractStatus.active,
+          totalAmount: scenario.amount,
+          extensionStatus: hasExtension ? 'CHO_XAC_NHAN' : null,
+        );
+        final bloc = _Contracts(repository)..show([contract]);
+        addTearDown(bloc.close);
+        final isolateFooter = scenario.width == 320 && scenario.scale == 2;
+        await tester.pumpWidget(
+          _app(bloc, textScale: isolateFooter ? 1 : scenario.scale),
+        );
+        await tester.pumpAndSettle();
+        if (isolateFooter) {
+          // The existing screen/card headers overflow at 320px/200% text.
+          // Exercise the actual footer separately without changing those headers.
+          final footer = tester.widget<LayoutBuilder>(
+            find
+                .ancestor(
+                  of: find.text('Tổng chi phí thuê'),
+                  matching: find.byType(LayoutBuilder),
+                )
+                .first,
+          );
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: AppTheme.lightTheme,
+              home: Scaffold(
+                body: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 29),
+                  child: footer,
+                ),
+              ),
+              builder:
+                  (context, child) => MediaQuery(
+                    data: MediaQuery.of(
+                      context,
+                    ).copyWith(textScaler: TextScaler.linear(scenario.scale)),
+                    child: child!,
+                  ),
+            ),
+          );
+          await tester.pumpAndSettle();
+        }
+
+        final amount = find.text(
+          const AppMoneyFormatter().format(scenario.amount),
+        );
+        final tracking = find.widgetWithText(ElevatedButton, 'Theo dõi');
+        final renewal = find.widgetWithText(OutlinedButton, 'Xem gia hạn');
+        expect(renewal, hasExtension ? findsOneWidget : findsNothing);
+        expect(tracking, findsOneWidget);
+        await tester.ensureVisible(tracking);
+        await tester.pumpAndSettle();
+
+        final costBounds = tester
+            .getRect(find.text('Tổng chi phí thuê'))
+            .expandToInclude(tester.getRect(amount));
+        final trackingBounds = tester.getRect(tracking);
+        expect(trackingBounds.right, closeTo(scenario.width - 29, 1));
+        expect(trackingBounds.height, greaterThanOrEqualTo(48));
+        final labelBounds = tester.getRect(find.text('Theo dõi'));
+        expect(
+          trackingBounds.inflate(0.01).contains(labelBounds.topLeft),
+          isTrue,
+        );
+        expect(
+          trackingBounds.inflate(0.01).contains(labelBounds.bottomRight),
+          isTrue,
+        );
+
+        if (hasExtension) {
+          final renewalBounds = tester.getRect(renewal);
+          expect(renewalBounds.height, greaterThanOrEqualTo(48));
+          final labelBounds = tester.getRect(find.text('Xem gia hạn'));
+          expect(
+            renewalBounds.inflate(0.01).contains(labelBounds.topLeft),
+            isTrue,
+          );
+          expect(
+            renewalBounds.inflate(0.01).contains(labelBounds.bottomRight),
+            isTrue,
+          );
+          if (scenario.stacked) {
+            expect(renewalBounds.top, greaterThanOrEqualTo(costBounds.bottom));
+          } else {
+            expect(costBounds.right, lessThan(renewalBounds.left));
+            expect(
+              renewalBounds.center.dy,
+              closeTo(trackingBounds.center.dy, 1),
+            );
+          }
+          if ((renewalBounds.top - trackingBounds.top).abs() < 1) {
+            expect(renewalBounds.right, lessThan(trackingBounds.left));
+          } else {
+            expect(renewalBounds.bottom, lessThanOrEqualTo(trackingBounds.top));
+          }
+        } else if (trackingBounds.top < costBounds.bottom) {
+          expect(costBounds.right, lessThan(trackingBounds.left));
+        } else {
+          expect(trackingBounds.top, greaterThanOrEqualTo(costBounds.bottom));
+        }
+        expect(tester.takeException(), isNull);
+        expect(repository.reads, 0);
+        await tester.pumpWidget(const SizedBox());
+      });
+    }
   }
 }

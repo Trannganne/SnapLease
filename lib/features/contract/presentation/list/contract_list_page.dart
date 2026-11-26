@@ -659,7 +659,6 @@ class _ContractListViewState extends State<ContractListView>
     BuildContext context,
     ContractSummaryModel contract,
   ) {
-    const currencyFormatter = AppMoneyFormatter();
     final dateFormatter = DateFormat('dd/MM/yyyy');
     String date(DateTime? value) =>
         value == null ? 'Chưa xác định' : dateFormatter.format(value);
@@ -962,77 +961,162 @@ class _ContractListViewState extends State<ContractListView>
             // Footer: Total amount and actions
             Padding(
               padding: const EdgeInsets.all(16),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        AppText(
-                          widget.journal
-                              ? 'Tổng giá trị hợp đồng'
-                              : 'Tổng chi phí thuê',
-                          fontSize: 12,
-                          color: Theme.of(context).colorScheme.onSurfaceVariant,
-                        ),
-                        AppText(
-                          currencyFormatter.format(contract.totalAmount),
-                          fontWeight: FontWeight.bold,
-                          fontSize: 16,
-                          color: Theme.of(context).colorScheme.primary,
-                        ),
-                        if (widget.journal) ...[
-                          const SizedBox(height: AppSizes.spacingS),
-                          AppText(
-                            'Đã thanh toán: ${currencyFormatter.format(contract.paidAmount)}',
-                            fontSize: 13,
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: AppSizes.spacingS),
-                  Flexible(
-                    child: Wrap(
-                      alignment: WrapAlignment.end,
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        if (widget.journal)
-                          TextButton(
-                            onPressed: () async {
-                              await context.push(
-                                '/contract/${Uri.encodeComponent(contract.id)}',
-                              );
-                              if (context.mounted) {
-                                context.read<ContractListBloc>().add(
-                                  LoadContracts(),
-                                );
-                              }
-                            },
-                            child: const Text('Xem chi tiết'),
-                          ),
-                        if (!widget.journal ||
-                            contract.status == ContractStatus.active ||
-                            contract.originalStatus == 'CHO_KY' ||
-                            contract.originalStatus == 'DA_KY')
-                          ..._buildActionButtons(
-                            context,
-                            contract,
-                          ).where((widget) => widget is! SizedBox),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
+              child: _buildContractFooter(context, contract),
             ),
           ],
         ),
       ),
     );
+  }
+
+  Widget _buildContractFooter(
+    BuildContext context,
+    ContractSummaryModel contract,
+  ) {
+    const currencyFormatter = AppMoneyFormatter();
+    final totals = [
+      AppText(
+        widget.journal ? 'Tổng giá trị hợp đồng' : 'Tổng chi phí thuê',
+        fontSize: 12,
+        color: Theme.of(context).colorScheme.onSurfaceVariant,
+      ),
+      AppText(
+        currencyFormatter.format(contract.totalAmount),
+        fontWeight: FontWeight.bold,
+        fontSize: 16,
+        color: Theme.of(context).colorScheme.primary,
+      ),
+      if (widget.journal) ...[
+        const SizedBox(height: AppSizes.spacingS),
+        AppText(
+          'Đã thanh toán: ${currencyFormatter.format(contract.paidAmount)}',
+          fontSize: 13,
+        ),
+      ],
+    ];
+    final total = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: totals,
+    );
+    final buttons = [
+      if (widget.journal)
+        TextButton(
+          onPressed: () async {
+            await context.push('/contract/${Uri.encodeComponent(contract.id)}');
+            if (context.mounted) {
+              context.read<ContractListBloc>().add(LoadContracts());
+            }
+          },
+          child: const Text('Xem chi tiết'),
+        ),
+      if (!widget.journal ||
+          contract.status == ContractStatus.active ||
+          contract.originalStatus == 'CHO_KY' ||
+          contract.originalStatus == 'DA_KY')
+        ..._buildActionButtons(
+          context,
+          contract,
+        ).where((widget) => widget is! SizedBox),
+    ];
+    final actions = Wrap(
+      alignment: WrapAlignment.end,
+      spacing: AppSizes.spacingS,
+      runSpacing: AppSizes.spacingS,
+      children: buttons,
+    );
+
+    if (widget.journal) {
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Expanded(child: total),
+          const SizedBox(width: AppSizes.spacingS),
+          Flexible(child: actions),
+        ],
+      );
+    }
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Measure the existing labels and button padding at the user's text size.
+        final totalWidth = totals.whereType<AppText>().fold<double>(0, (
+          width,
+          text,
+        ) {
+          final measured = _footerTextWidth(
+            context,
+            text,
+            DefaultTextStyle.of(context).style,
+          );
+          return measured > width ? measured : width;
+        });
+        var actionsWidth = 0.0;
+        for (final button in buttons.whereType<ButtonStyleButton>()) {
+          final label = button.child! as AppText;
+          final padding = button.style?.padding
+              ?.resolve({})
+              ?.resolve(Directionality.of(context));
+          final minimumWidth =
+              button.style?.minimumSize?.resolve({})?.width ?? 64;
+          final labelWidth = _footerTextWidth(
+            context,
+            label,
+            Theme.of(context).textTheme.labelLarge!,
+          );
+          final paddedWidth = labelWidth + (padding?.horizontal ?? 24);
+          actionsWidth +=
+              paddedWidth > minimumWidth ? paddedWidth : minimumWidth;
+        }
+        actionsWidth += AppSizes.spacingS * (buttons.length - 1);
+
+        if (totalWidth + AppSizes.spacingS + actionsWidth <=
+            constraints.maxWidth) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              total,
+              const SizedBox(width: AppSizes.spacingS),
+              actions,
+            ],
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            total,
+            const SizedBox(height: AppSizes.spacingS),
+            Align(alignment: Alignment.centerRight, child: actions),
+          ],
+        );
+      },
+    );
+  }
+
+  double _footerTextWidth(
+    BuildContext context,
+    AppText text,
+    TextStyle inheritedStyle,
+  ) {
+    final painter = TextPainter(
+      text: TextSpan(
+        text: text.text,
+        style: inheritedStyle.merge(
+          TextStyle(
+            fontFamily: 'Roboto',
+            fontSize: text.fontSize ?? 14,
+            fontWeight: text.fontWeight ?? FontWeight.normal,
+          ),
+        ),
+      ),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout();
+    final width = painter.width;
+    painter.dispose();
+    return width;
   }
 
   List<Widget> _buildActionButtons(

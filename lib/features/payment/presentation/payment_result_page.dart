@@ -8,15 +8,26 @@ import '../data/payment_repository.dart';
 import '../domain/models/payment_model.dart';
 import '../../../core/widgets/snap_loading_view.dart';
 import '../../../core/widgets/retro_camera_loader.dart';
+import '../../catalog/data/catalog_repository.dart';
+import '../../contract/data/repositories/contract_repository.dart';
+import '../../contract/services/contract_pdf_service.dart';
+import '../data/initial_deposit_contract_resolver.dart';
+import 'payment_success_page.dart';
 
 class PaymentResultPage extends StatefulWidget {
   final String paymentId;
   final PaymentRepository? repository;
+  final ContractModel? initialContract;
+  final ContractRepository? contractRepository;
+  final CatalogRepository? imageRepository;
 
   const PaymentResultPage({
     super.key,
     required this.paymentId,
     this.repository,
+    this.initialContract,
+    this.contractRepository,
+    this.imageRepository,
   });
 
   @override
@@ -26,16 +37,23 @@ class PaymentResultPage extends StatefulWidget {
 class _PaymentResultPageState extends State<PaymentResultPage>
     with WidgetsBindingObserver {
   late final PaymentRepository _repository;
+  late final ContractRepository _contractRepository;
+  late final InitialDepositContractResolver _contractResolver;
   bool _checking = false;
   int _generation = 0;
   bool _isLoading = true;
   String? _errorMessage;
   PaymentModel? _payment;
+  ContractModel? _bookingContract;
 
   @override
   void initState() {
     super.initState();
     _repository = widget.repository ?? PaymentRepository();
+    _contractRepository = widget.contractRepository ?? ContractRepository();
+    _contractResolver = InitialDepositContractResolver(
+      repository: _contractRepository,
+    );
     WidgetsBinding.instance.addObserver(this);
     _checkStatus();
   }
@@ -53,6 +71,9 @@ class _PaymentResultPageState extends State<PaymentResultPage>
     if (oldWidget.paymentId != widget.paymentId) {
       ++_generation;
       _checking = false;
+      _payment = null;
+      _bookingContract = null;
+      _errorMessage = null;
       _checkStatus();
     }
   }
@@ -83,14 +104,28 @@ class _PaymentResultPageState extends State<PaymentResultPage>
 
     try {
       var payment = await _repository.getPaymentById(paymentId);
+      if (!mounted || generation != _generation) return;
+      if (payment.maThanhToan != paymentId) {
+        throw const FormatException('API trả về sai lượt thanh toán.');
+      }
       if (reconcile &&
           payment.trangThai == 'CHO_THANH_TOAN' &&
           payment.nhaCungCap == 'VNPAY') {
         payment = await _repository.reconcileVnpayPayment(paymentId);
       }
+      if (!mounted || generation != _generation) return;
+      if (payment.maThanhToan != paymentId) {
+        throw const FormatException('API trả về sai lượt thanh toán.');
+      }
+      final bookingContract = await _contractResolver.resolve(
+        payment,
+        paymentId: paymentId,
+        initialContract: _bookingContract ?? widget.initialContract,
+      );
       if (mounted && generation == _generation) {
         setState(() {
           _payment = payment;
+          _bookingContract = bookingContract;
           _isLoading = false;
         });
       }
@@ -126,6 +161,15 @@ class _PaymentResultPageState extends State<PaymentResultPage>
 
   @override
   Widget build(BuildContext context) {
+    final bookingContract = _bookingContract;
+    if (bookingContract != null) {
+      return PaymentSuccessPage(
+        key: ValueKey('initial-deposit-success-${widget.paymentId}'),
+        contract: bookingContract,
+        contractRepository: _contractRepository,
+        imageRepository: widget.imageRepository,
+      );
+    }
     const currencyFormat = AppMoneyFormatter();
 
     return PopScope(

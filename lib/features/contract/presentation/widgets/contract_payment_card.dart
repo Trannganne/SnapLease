@@ -18,6 +18,10 @@ class ContractPaymentCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final payments = contract.payments;
+    final promotion = contract.promotion;
+    final hasRentalDiscount =
+        promotion?.isApplied == true &&
+        promotion?.totalAfter == contract.rentalTotal;
     const money = AppMoneyFormatter();
     String amount(num? value) =>
         value == null ? 'Chưa xác định' : money.format(value);
@@ -35,10 +39,21 @@ class ContractPaymentCard extends StatelessWidget {
             color: colors.primary,
           ),
           const SizedBox(height: AppSizes.spacingM),
-          _AmountRow(
-            label: 'Tiền thuê (${contract.rentalDays} ngày)',
-            value: money.format(contract.rentalTotal),
-          ),
+          if (hasRentalDiscount) ...[
+            _AmountRow(
+              label: 'Giá thuê gốc (${contract.rentalDays} ngày)',
+              value: money.format(promotion?.totalBefore),
+            ),
+            const SizedBox(height: AppSizes.spacingS),
+            _AmountRow(
+              label: 'Giá thuê sau giảm (${contract.rentalDays} ngày)',
+              value: money.format(promotion?.totalAfter),
+            ),
+          ] else
+            _AmountRow(
+              label: 'Tiền thuê (${contract.rentalDays} ngày)',
+              value: money.format(contract.rentalTotal),
+            ),
           const SizedBox(height: AppSizes.spacingS),
           _AmountRow(
             label: 'Cọc theo hợp đồng',

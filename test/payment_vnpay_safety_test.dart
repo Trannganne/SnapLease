@@ -11,6 +11,13 @@ import 'package:rentcam/features/payment/domain/models/payment_model.dart';
 import 'package:rentcam/features/payment/presentation/payment_result_page.dart';
 import 'package:rentcam/features/payment/presentation/payment_page.dart';
 import 'package:rentcam/features/contract/services/contract_pdf_service.dart';
+import 'package:rentcam/features/contract/data/repositories/contract_repository.dart';
+
+class UnavailableContractRepository extends ContractRepository {
+  @override
+  Future<Map<String, dynamic>> getContractById(String id) async =>
+      throw const FormatException('Synthetic contract details unavailable');
+}
 
 PaymentModel payment(
   String status, {
@@ -123,7 +130,11 @@ void main() {
             ..current = payment('CHO_THANH_TOAN', attemptFailed: true);
       await tester.pumpWidget(
         MaterialApp(
-          home: PaymentResultPage(paymentId: 'SYN_PAY', repository: repo),
+          home: PaymentResultPage(
+            paymentId: 'SYN_PAY',
+            repository: repo,
+            contractRepository: UnavailableContractRepository(),
+          ),
         ),
       );
       await tester.pump(const Duration(milliseconds: 50));
@@ -281,7 +292,11 @@ void main() {
       final repo = ControlledRepository();
       await tester.pumpWidget(
         MaterialApp(
-          home: PaymentResultPage(paymentId: 'SYN_PAY', repository: repo),
+          home: PaymentResultPage(
+            paymentId: 'SYN_PAY',
+            repository: repo,
+            contractRepository: UnavailableContractRepository(),
+          ),
         ),
       );
       await tester.pump(const Duration(milliseconds: 50));
@@ -306,7 +321,11 @@ void main() {
             ..current = payment('THANH_CONG', kind: 'THU_QUYET_TOAN');
       await tester.pumpWidget(
         MaterialApp(
-          home: PaymentResultPage(paymentId: 'SYN_PAY', repository: repo),
+          home: PaymentResultPage(
+            paymentId: 'SYN_PAY',
+            repository: repo,
+            contractRepository: UnavailableContractRepository(),
+          ),
         ),
       );
       await tester.pump(const Duration(milliseconds: 50));

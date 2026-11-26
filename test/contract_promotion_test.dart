@@ -7,6 +7,7 @@ import 'package:rentcam/core/widgets/app_text.dart';
 import 'package:rentcam/features/contract/data/contract_detail_data.dart';
 import 'package:rentcam/features/contract/data/repositories/contract_repository.dart';
 import 'package:rentcam/features/contract/presentation/contract_page.dart';
+import 'package:rentcam/features/contract/presentation/widgets/contract_payment_card.dart';
 import 'package:rentcam/features/contract/presentation/widgets/contract_promotion_card.dart';
 import 'package:rentcam/features/contract/presentation/widgets/contract_rental_devices_section.dart';
 
@@ -66,6 +67,100 @@ class _Repository extends ContractRepository {
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  for (final scenario in [
+    (kind: 'discount', days: 2),
+    (kind: 'discount', days: 3),
+    (kind: 'no-discount', days: 2),
+    (kind: 'missing-before', days: 2),
+    (kind: 'missing-after', days: 2),
+    (kind: 'mismatched-after', days: 2),
+    (kind: 'catalog-only', days: 2),
+  ]) {
+    testWidgets(
+      'contract rental costs ${scenario.kind}, ${scenario.days} days',
+      (tester) async {
+        final data = _data();
+        data['thoiGianTraDuKien'] = '2026-10-${10 + scenario.days}T09:00:00';
+        final promotion = data['khuyenMaiDaApDung'] as Map<String, dynamic>;
+        switch (scenario.kind) {
+          case 'no-discount':
+            promotion.addAll({
+              'tongTienTruocKhuyenMai': 900000,
+              'phanTramKhuyenMaiDaApDung': 0,
+              'soTienKhuyenMaiDaApDung': 0,
+            });
+          case 'missing-before':
+            promotion.remove('tongTienTruocKhuyenMai');
+          case 'missing-after':
+            promotion.remove('tongTienSauKhuyenMai');
+          case 'mismatched-after':
+            promotion.addAll({
+              'tongTienSauKhuyenMai': 850000,
+              'soTienKhuyenMaiDaApDung': 150000,
+              'phanTramKhuyenMaiDaApDung': 15,
+            });
+          case 'catalog-only':
+            data.remove('khuyenMaiDaApDung');
+        }
+        final model = ContractDetailData.fromJson(data, 'HDTEST').contract;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: ContractPaymentCard(
+                  contract: model,
+                  onViewPayments: () {},
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        const money = AppMoneyFormatter();
+        void expectAmount(String label, num value) {
+          final row =
+              find
+                  .ancestor(
+                    of: find.text(label),
+                    matching: find.byType(LayoutBuilder),
+                  )
+                  .first;
+          expect(
+            find.descendant(of: row, matching: find.text(money.format(value))),
+            findsOneWidget,
+          );
+        }
+
+        final days = scenario.days;
+        if (scenario.kind == 'discount') {
+          expectAmount('Giá thuê gốc ($days ngày)', 1000000);
+          expectAmount('Giá thuê sau giảm ($days ngày)', 900000);
+          expect(find.text('Tiền thuê ($days ngày)'), findsNothing);
+        } else {
+          expectAmount('Tiền thuê ($days ngày)', 900000);
+          expect(find.text('Giá thuê gốc ($days ngày)'), findsNothing);
+          expect(find.text('Giá thuê sau giảm ($days ngày)'), findsNothing);
+        }
+        expect(find.text(money.format(100000)), findsNothing);
+        expect(find.text(money.format(1400000)), findsNothing);
+        expectAmount('Cọc theo hợp đồng', 3000000);
+        expectAmount('Tổng dự kiến', 3900000);
+        expectAmount('Tiền cọc còn thiếu', 0);
+        expect(model.rentalDays, days);
+        expect(model.rentalTotal, 900000);
+        expect(model.totalAmount, 3900000);
+        expect(model.deposit, 3000000);
+        expect(model.payments.depositPaid, 3000000);
+        expect(model.payments.rentalRemaining, isNull);
+        expect(model.payments.totalRemaining, isNull);
+        expect(model.payments.receipts.single.status, 'THANH_CONG');
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
 
   test(
     'maps all backend promotion values without replacing contract money',

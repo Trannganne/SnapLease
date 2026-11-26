@@ -10,7 +10,8 @@ import 'package:rentcam/features/payment/presentation/payment_result_page.dart';
 
 import 'contract_handover_test.dart' show fixture;
 import 'contract_navigation_back_test.dart' show makeState, MockBuildContext;
-import 'payment_vnpay_safety_test.dart' show ControlledRepository, payment;
+import 'payment_vnpay_safety_test.dart'
+    show ControlledRepository, UnavailableContractRepository, payment;
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
@@ -53,6 +54,7 @@ void main() {
             home: PaymentResultPage(
               paymentId: page.paymentId,
               repository: repository,
+              contractRepository: UnavailableContractRepository(),
             ),
           ),
         );
