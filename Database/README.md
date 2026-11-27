@@ -14,4 +14,20 @@ The official installation is [Schema33/README.md](Schema33/README.md). It includ
 
 Three legacy REVIEW SQL files are retained because their data-check/image/workflow coverage has not been fully replaced. They are not part of the default runner and must not be executed against the current database as a setup step.
 
+## Backup và restore thủ công
+
+Backend không mở API backup/restore để tránh một endpoint phá hủy dữ liệu. Dùng SQL Server/SSMS hoặc hai script PowerShell ở thư mục này. Script không tự động chạy khi `docker compose up`.
+
+```powershell
+.\Database\Backup-RentalCamera.ps1 -DatabaseName RentalCameraDb20
+```
+
+Restore sẽ thay toàn bộ dữ liệu database đích và yêu cầu gõ chính xác `RESTORE`:
+
+```powershell
+.\Database\Restore-RentalCamera.ps1 -BackupFile .\Database\Backups\RentalCameraDb20-YYYYMMDD-HHMMSS.bak -DatabaseName RentalCameraDb20
+```
+
+Trước restore, lấy tên logical file bằng `RESTORE FILELISTONLY` trong SSMS rồi truyền `-DataLogicalName` và `-LogLogicalName` nếu khác giá trị mặc định. Không commit file `.bak`, mật khẩu hoặc dữ liệu thật vào Git.
+
 BUILD PASS is pre-cleanup evidence only. DATABASE NOT_RUN; API SMOKE NOT_RUN; REGRESSION NOT_RUN. No database, Docker, seed, application or build command was run during cleanup.
