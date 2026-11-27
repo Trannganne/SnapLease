@@ -72,6 +72,21 @@ public static class MessageEndpoints
             var message = NewMessage(customerId, storeId, ApiAccess.AccountId(user)!, true, request.NoiDung); db.TinNhan.Add(message); await db.SaveChangesAsync(ct);
             return Results.Created("/api/tin-nhan/cua-toi", message);
         }).RequireAuthorization("Customer").RequireRateLimiting("auth");
+
+        // Khách hàng mở hội thoại thì đánh dấu các tin nhắn do nhân viên gửi là đã đọc.
+        // Tách endpoint này khỏi GET để việc đọc tin nhắn không làm thay đổi dữ liệu ngoài ý muốn.
+        group.MapPut("/cua-toi/da-doc", async (ClaimsPrincipal user, RentalCameraContext db, CancellationToken ct) =>
+        {
+            var customerId = await ApiAccess.CustomerIdAsync(user, db, ct);
+            if (customerId is null) return Results.Forbid();
+            var now = DateTime.UtcNow;
+            var unread = await db.TinNhan
+                .Where(x => x.MaKhachThue == customerId && !x.LaKhach && x.DaDocLucUtc == null)
+                .ToListAsync(ct);
+            foreach (var item in unread) item.DaDocLucUtc = now;
+            await db.SaveChangesAsync(ct);
+            return Results.Ok(new { daDoc = unread.Count, lucUtc = now });
+        }).RequireAuthorization("Customer");
     }
 
     private static IQueryable<KhachThue> AllowedCustomers(RentalCameraContext db, StaffScope scope) => scope.IsAdmin
