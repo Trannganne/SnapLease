@@ -1,0 +1,38 @@
+@{
+    ViewData["Title"] = "Sao lưu & khôi phục";
+}
+<div class="page-head">
+    <div>
+        <p>Quản trị hệ thống › Dữ liệu</p>
+        <h1>Sao lưu & khôi phục</h1>
+        <p>Chỉ quản trị viên được xem hướng dẫn vận hành database.</p>
+    </div>
+</div>
+
+<div class="row g-3">
+    <div class="col-lg-6">
+        <div class="panel">
+            <h3><i class="bi bi-download me-2"></i>Tạo bản backup</h3>
+            <p>Sao lưu thủ công trước khi cập nhật schema hoặc dữ liệu. File backup phải được lưu ngoài Git và được bảo vệ riêng.</p>
+            <pre class="bg-light p-3 rounded"><code>.\Database\Backup-RentalCamera.ps1 -DatabaseName RentalCameraDb20</code></pre>
+            <div class="alert alert-info mb-0">Backend đã kèm script PowerShell tương ứng. Không chạy backup tự động khi khởi động Docker.</div>
+        </div>
+    </div>
+    <div class="col-lg-6">
+        <div class="panel">
+            <h3><i class="bi bi-arrow-counterclockwise me-2"></i>Khôi phục database</h3>
+            <p>Restore sẽ thay toàn bộ dữ liệu hiện tại. Chỉ thực hiện sau khi kiểm tra đúng file và đúng database đích.</p>
+            <pre class="bg-light p-3 rounded"><code>.\Database\Restore-RentalCamera.ps1 -BackupFile .\Database\Backups\&lt;file&gt;.bak -DatabaseName RentalCameraDb20</code></pre>
+            <div class="alert alert-warning mb-0">Thao tác restore được thực hiện ngoài giao diện để tránh lộ quyền database hoặc vô tình xóa dữ liệu.</div>
+        </div>
+    </div>
+</div>
+
+<div class="panel mt-3">
+    <h3>Quy tắc vận hành</h3>
+    <ul>
+        <li>Không tải file <code>.bak</code> lên mobile, Web public hoặc Git.</li>
+        <li>Kiểm tra tên logical file bằng <code>RESTORE FILELISTONLY</code> trước khi restore nếu cần.</li>
+        <li>Sau restore, kiểm tra <code>/api/health</code>, đăng nhập và các nghiệp vụ chính.</li>
+    </ul>
+</div>
