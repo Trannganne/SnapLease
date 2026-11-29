@@ -113,7 +113,8 @@ public static class CartHoldEditing
             var modelIds = lines.Select(x => x.MaDongMay).Distinct().ToArray();
             var models = await db.DongMay.Where(x => modelIds.Contains(x.MaDongMay)).ToDictionaryAsync(x => x.MaDongMay, ct);
             if (models.Count != modelIds.Length) return Results.Conflict(new { code = "MODEL_NOT_FOUND", loi = "Không tìm thấy đầy đủ mẫu thiết bị." });
-            var limit = RentalRiskPolicy.Evaluate(lines.Select(x => (models[x.MaDongMay].TienCoc, x.SoLuong)), configuration);
+            var limit = await CustomerRentalLimit.EvaluateAsync(db, customer, request.NgayBatDau,
+                request.NgayKetThuc, lines.Select(x => (models[x.MaDongMay].TienCoc, x.SoLuong)), hold.MaGiuCho, configuration, ct);
             if (!limit.Allowed) return Results.Conflict(RentalRiskPolicy.LimitError(limit));
             foreach (var group in CartEndpoints.HoldQuantities(lines).OrderBy(x => x.Key, StringComparer.Ordinal))
             {

@@ -106,8 +106,9 @@ public static class ContractEndpoints
             var promotion = RentalPromotionPolicy.Evaluate(hold.ChiTiet.Sum(x => x.SoLuong),
                 await RentalPromotionPolicy.IsNewCustomerAsync(db, customerId, ct));
 
-            var limit = RentalRiskPolicy.Evaluate(
-                hold.ChiTiet.Select(x => (models[x.MaDongMay].TienCoc, x.SoLuong)), configuration);
+            var limit = await CustomerRentalLimit.EvaluateAsync(db, customerId,
+                hold.ChiTiet.Min(x => x.NgayBatDau), hold.ChiTiet.Max(x => x.NgayKetThuc),
+                hold.ChiTiet.Select(x => (models[x.MaDongMay].TienCoc, x.SoLuong)), hold.MaGiuCho, configuration, ct);
             if (!limit.Allowed) return Results.Conflict(RentalRiskPolicy.LimitError(limit));
 
             foreach (var selected in hold.ChiTiet.GroupBy(x => x.MaDongMay).OrderBy(x => x.Key))

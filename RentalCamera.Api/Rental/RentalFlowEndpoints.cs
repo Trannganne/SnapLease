@@ -210,7 +210,8 @@ public static class RentalEndpoints
                     if (model is null)
                         return Results.NotFound(new { loi = "Dòng máy không tồn tại." });
 
-                    var limit = RentalRiskPolicy.Evaluate([(model.TienCoc, request.SoLuong)], configuration);
+                    var limit = await CustomerRentalLimit.EvaluateAsync(db, customerId, request.NgayBatDau,
+                        request.NgayKetThuc, [(model.TienCoc, request.SoLuong)], null, configuration, ct);
                     if (!limit.Allowed) return Results.Conflict(RentalRiskPolicy.LimitError(limit));
 
                     var available = await availability.GetAvailableAsync(request.MaCuaHang, request.MaDongMay,
@@ -382,7 +383,8 @@ public static class RentalEndpoints
                     var model = await db.DongMay.SingleOrDefaultAsync(x => x.MaDongMay == request.MaDongMay, ct);
                     if (model is null) return Results.NotFound(new { loi = "Dòng máy không tồn tại." });
 
-                    var limit = RentalRiskPolicy.Evaluate([(model.TienCoc, request.SoLuong)], configuration);
+                    var limit = await CustomerRentalLimit.EvaluateAsync(db, customerId, request.NgayBatDau,
+                        request.NgayKetThuc, [(model.TienCoc, request.SoLuong)], hold.MaGiuCho, configuration, ct);
                     if (!limit.Allowed) return Results.Conflict(RentalRiskPolicy.LimitError(limit));
 
                     // Bỏ qua giữ chỗ hiện tại của chính nó khi kiểm tra số lượng trống

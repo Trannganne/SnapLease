@@ -147,7 +147,8 @@ public static class CartEndpoints
             var models = await db.DongMay.Where(x => modelIds.Contains(x.MaDongMay))
                 .ToDictionaryAsync(x => x.MaDongMay, ct);
             if (models.Count != modelIds.Length) return Results.Conflict(new { loi = "Dữ liệu dòng máy không còn hợp lệ." });
-            var limit = RentalRiskPolicy.Evaluate(lines.Select(x => (models[x.MaDongMay].TienCoc, x.SoLuong)), config);
+            var limit = await CustomerRentalLimit.EvaluateAsync(db, customer, first.NgayBatDau,
+                first.NgayKetThuc, lines.Select(x => (models[x.MaDongMay].TienCoc, x.SoLuong)), null, config, ct);
             if (!limit.Allowed) return Results.Conflict(RentalRiskPolicy.LimitError(limit));
             foreach (var modelGroup in lines.GroupBy(x => x.MaDongMay).OrderBy(x => x.Key))
             {
