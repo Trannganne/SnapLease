@@ -116,6 +116,20 @@ public static class HandoverEndpoints
 
         contracts.MapPost("/{id}/nhan-lai", (string id, ReturnRequest request, ClaimsPrincipal principal, RentalCameraContext db, CancellationToken ct) =>
             ReturnWorkflow.ReceiveAsync(id, request, principal, db, ct)).RequireAuthorization("Staff");
+        contracts.MapGet("/{id}/nhan-lai", async (string id, ClaimsPrincipal principal, RentalCameraContext db, CancellationToken ct) =>
+        {
+            if (!await ApiAccess.CanAccessContractAsync(id, principal, db, ct)) return Results.Forbid();
+            var receipt = await db.BienBanNhanTra.AsNoTracking().SingleOrDefaultAsync(x => x.MaHopDong == id, ct);
+            if (receipt is null) return Results.NotFound();
+            var details = await db.ChiTietHopDong.AsNoTracking().Where(x => x.MaHopDong == id)
+                .Join(db.ThietBi.AsNoTracking(), d => d.MaThietBi, t => t.MaThietBi, (d, t) => new
+                {
+                    d.MaChiTietHopDong, d.MaThietBi, t.SoSerial, d.TinhTrangLucNhan,
+                    d.NgayNhanThucTe, d.CoHuHong, d.ThieuPhuKien, d.TinhTrangPhuKien,
+                    d.KetQuaKiemTra, d.LoaiNgoaiLeNhanTra, d.LyDoNgoaiLeNhanTra
+                }).ToListAsync(ct);
+            return Results.Ok(new { receipt, chiTiet = details });
+        });
         app.MapReturnWorkflowEndpoints();
 
         app.MapPost("/api/chi-tiet-hop-dong/{id}/anh-bien-ban", async (

@@ -29,6 +29,12 @@ public sealed class CloudinaryImageStorage(
         CancellationToken ct)
         => await UploadAsync(file, _options.ReviewFolder, reviewId, ct);
 
+    public async Task<CloudinaryUploadResult> UploadModelImageAsync(
+        IFormFile file,
+        string modelId,
+        CancellationToken ct)
+        => await UploadAsync(file, "rental-camera/dong-may", modelId, ct);
+
     // Only call after a fresh primary DB read proves the unique public ID was not committed.
     public async Task DeleteReviewImageAsync(string publicId, CancellationToken ct)
     {

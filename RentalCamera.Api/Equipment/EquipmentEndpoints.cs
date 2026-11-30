@@ -178,7 +178,11 @@ public static class EquipmentEndpoints
             var data = await query.OrderBy(x => x.h.ThoiGianBanGiao).Select(x => new
             {
                 x.h.MaHopDong, x.h.MaCuaHang, x.c.MaThietBi, x.h.ThoiGianBanGiao,
-                x.h.ThoiGianTraDuKien, x.h.TrangThai
+                x.h.ThoiGianTraDuKien, x.h.TrangThai,
+                thoiGianNhanThucTe = db.BienBanNhanTra.Where(r => r.MaHopDong == x.h.MaHopDong).Select(r => r.ThucNhanLuc).FirstOrDefault(),
+                lyDoGhiNhanMuon = db.BienBanNhanTra.Where(r => r.MaHopDong == x.h.MaHopDong).Select(r => r.LyDoGhiNhanMuon).FirstOrDefault(),
+                thoiGianNhanTruocSua = db.BienBanNhanTra.Where(r => r.MaHopDong == x.h.MaHopDong).Select(r => r.ThucNhanLucTruocSua).FirstOrDefault(),
+                lyDoSuaThucNhan = db.BienBanNhanTra.Where(r => r.MaHopDong == x.h.MaHopDong).Select(r => r.LyDoSuaThucNhan).FirstOrDefault()
             }).ToListAsync(ct);
             return Results.Ok(data);
         }).RequireAuthorization("Staff");

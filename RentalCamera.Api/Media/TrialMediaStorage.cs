@@ -35,7 +35,7 @@ public static class TrialMediaStorage
             var review=await db.AnhDanhGia.Where(a=>a.DuongDanAnh==url).Join(db.DanhGia,a=>a.MaDanhGia,r=>r.MaDanhGia,(a,r)=>r).FirstOrDefaultAsync(ct);
             if(evidence!=null){if(!await ApiAccess.CanAccessContractAsync(evidence,p,db,ct))return Results.Forbid();}
             else if(review!=null){if(!ReviewEndpoints.IsPublic(review.TrangThaiKiemDuyet) && !p.IsInRole("ADMIN") && await ApiAccess.CustomerIdAsync(p,db,ct)!=review.MaKhachThue)return Results.Forbid();}
-            else return Results.NotFound();
+            else if (!await db.AnhThietBi.AsNoTracking().AnyAsync(a => a.DuongDanAnh == url, ct)) return Results.NotFound();
             var path=Path.Combine(Root,name);if(!File.Exists(path))return Results.NotFound();
             return Results.File(path,name.EndsWith(".png")?"image/png":name.EndsWith(".webp")?"image/webp":"image/jpeg");
         });

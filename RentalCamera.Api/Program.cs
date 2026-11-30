@@ -72,6 +72,7 @@ builder.Services.AddHttpClient("VnpaySandbox")
         : new DenyExternalHttpHandler());
 builder.Services.AddChatbot(builder.Configuration, trialGuard.ChatbotExternalHttpAllowed);
 builder.Services.AddScoped<FirebaseNotificationSender>();
+builder.Services.AddSignalR();
 var primaryNotificationWorker = string.Equals(
     builder.Configuration["Notifications:WorkerRole"],
     "Primary",
@@ -212,6 +213,7 @@ if (args.Length == 2 && args[0] == "set-password")
 }
 
 app.MapGet("/api/health", () => Results.Ok(new { status = "ok" }));
+app.MapHub<NotificationHub>("/hubs/notifications");
 app.MapGet("/api/dieu-khoan/hien-hanh", () => Results.Ok(new {
     phienBan=RentalPolicy.TermsVersion, noiDung=RentalPolicy.Terms, muiGio="Asia/Ho_Chi_Minh"
 }));

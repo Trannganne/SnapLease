@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using RentalCamera.Api.Data;
 using RentalCamera.Api.Infrastructure;
+using RentalCamera.Api.Media;
 
 namespace RentalCamera.Api.Catalog;
 
@@ -224,6 +225,31 @@ public static class CatalogEndpoints
             await db.SaveChangesAsync(ct);
             return Results.Created($"/api/dong-may/{id}", image);
         }).RequireAuthorization("Admin");
+        models.MapPost("/{id}/anh-file", async (
+            string id, IFormFile anh, bool? laAnhDaiDien, int? thuTuHienThi,
+            RentalCameraContext db, CloudinaryImageStorage imageStorage,
+            ILoggerFactory loggerFactory, CancellationToken ct) =>
+        {
+            if (anh is null || anh.Length == 0) return Results.BadRequest(new { loi = "Chưa chọn file ảnh." });
+            if (anh.Length > imageStorage.MaximumBytes) return Results.BadRequest(new { loi = "Ảnh vượt quá giới hạn cho phép." });
+            if (anh.ContentType is not ("image/jpeg" or "image/png" or "image/webp"))
+                return Results.BadRequest(new { loi = "Chỉ chấp nhận ảnh JPEG, PNG hoặc WEBP." });
+            if (!await db.DongMay.AnyAsync(x => x.MaDongMay == id, ct)) return Results.NotFound();
+            if (laAnhDaiDien == true)
+            {
+                var current = await db.AnhThietBi.Where(x => x.MaDongMay == id && x.LaAnhDaiDien).ToListAsync(ct);
+                current.ForEach(x => x.LaAnhDaiDien = false);
+            }
+            CloudinaryUploadResult upload;
+            try { upload = await imageStorage.UploadModelImageAsync(anh, id, ct); }
+            catch (InvalidOperationException ex) { loggerFactory.CreateLogger("ModelImages").LogError(ex, "Cấu hình kho ảnh không hợp lệ."); return Results.Problem(ex.Message, statusCode: 503); }
+            catch (HttpRequestException ex) { loggerFactory.CreateLogger("ModelImages").LogError(ex, "Upload ảnh dòng máy thất bại."); return Results.Problem("Không thể tải ảnh lên kho lưu trữ.", statusCode: 502); }
+            var image = new AnhThietBi { MaAnh = ApiAccess.NewId("A"), MaDongMay = id,
+                DuongDanAnh = upload.SecureUrl, LaAnhDaiDien = laAnhDaiDien == true,
+                ThuTuHienThi = Math.Max(0, thuTuHienThi ?? 0) };
+            db.AnhThietBi.Add(image); await db.SaveChangesAsync(ct);
+            return Results.Created($"/api/dong-may/{id}", image);
+        }).DisableAntiforgery().RequireAuthorization("Admin");
         models.MapDelete("/{id}/anh/{maAnh}", async (string id, string maAnh, RentalCameraContext db, CancellationToken ct) =>
         {
             var image = await db.AnhThietBi.SingleOrDefaultAsync(x => x.MaAnh == maAnh && x.MaDongMay == id, ct);
