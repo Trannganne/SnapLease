@@ -218,6 +218,7 @@ app.MapGet("/api/dieu-khoan/hien-hanh", () => Results.Ok(new {
 app.MapAuthEndpoints();
 app.MapEmployeeEndpoints();
 app.MapAccountStatusEndpoints();
+app.MapAdminOperationsEndpoints();
 app.MapNotificationEndpoints();
 app.MapFcmTokenEndpoints();
 app.MapCatalogEndpoints();
