@@ -73,7 +73,17 @@ public static class MessageEndpoints
         {
             var validation = Validate(request.NoiDung); if (validation is not null) return validation;
             var customerId = await ApiAccess.CustomerIdAsync(user, db, ct); if (customerId is null) return Results.Forbid();
-            var storeId = await db.HopDong.Where(x => x.MaKhachThue == customerId).OrderByDescending(x => x.NgayTaoHopDong).Select(x => x.MaCuaHang).FirstOrDefaultAsync(ct);
+            var requestedStoreId = request.MaCuaHang?.Trim();
+            var storeId = string.IsNullOrWhiteSpace(requestedStoreId)
+                ? await db.HopDong.Where(x => x.MaKhachThue == customerId).OrderByDescending(x => x.NgayTaoHopDong).Select(x => x.MaCuaHang).FirstOrDefaultAsync(ct)
+                : requestedStoreId;
+            if (!string.IsNullOrWhiteSpace(requestedStoreId))
+            {
+                var canChatWithStore = await db.CuaHang.AnyAsync(s => s.MaCuaHang == requestedStoreId && s.TrangThai == "HOAT_DONG" &&
+                    (db.HopDong.Any(h => h.MaKhachThue == customerId && h.MaCuaHang == requestedStoreId) ||
+                     db.GiuCho.Any(g => g.MaKhachThue == customerId && g.MaCuaHang == requestedStoreId)), ct);
+                if (!canChatWithStore) return Results.BadRequest(new { loi = "Khách hàng chưa có hợp đồng hoặc giữ chỗ tại chi nhánh này.", code = "STORE_NOT_AVAILABLE" });
+            }
             var message = NewMessage(customerId, storeId, ApiAccess.AccountId(user)!, true, request.NoiDung); db.TinNhan.Add(message);
             if (storeId is not null)
             {
@@ -116,4 +126,4 @@ public static class MessageEndpoints
     }
 }
 
-public sealed record MessageRequest(string NoiDung);
+public sealed record MessageRequest(string NoiDung, string? MaCuaHang = null);
