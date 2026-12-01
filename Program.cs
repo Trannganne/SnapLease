@@ -1,7 +1,5 @@
-using System.Globalization;
+﻿using System.Globalization;
 using Microsoft.AspNetCore.Diagnostics;
-using Microsoft.EntityFrameworkCore;
-using RentalCamera.Data;
 
 // Số tiền hiển thị 1.000.000 như phía JavaScript. Dấu thập phân vẫn là "." để các ô nhập số và dữ liệu gửi lên không đổi.
 var vanHoa = (CultureInfo)CultureInfo.GetCultureInfo("en-US").Clone();
@@ -25,15 +23,17 @@ builder.Services.AddHttpClient(
             builder.Configuration["ApiSettings:BaseUrl"]
             ?? "http://127.0.0.1:5003/"
         );
+        // Backend mở qua ngrok bản miễn phí: thiếu header này ngrok trả trang cảnh báo thay vì gọi API.
+        // Với địa chỉ khác (Tailscale, localhost) header bị bỏ qua, không ảnh hưởng.
+        client.DefaultRequestHeaders.Add("ngrok-skip-browser-warning", "1");
     }
 );
 
-// Database
-builder.Services.AddDbContext<RentalCameraDbContext>(options =>
-    options.UseSqlServer(
-        builder.Configuration.GetConnectionString("RentalCameraConnection")
-    ).EnableDetailedErrors().LogTo(Console.WriteLine, new[] { Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.CommandError }, Microsoft.Extensions.Logging.LogLevel.Error)
-);
+// Lớp gọi API dùng chung: web lấy và ghi dữ liệu qua API Backend bằng token người đăng nhập
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<RentalCamera.Services.BackendApi>();
+// Thông báo tức thời: nối hub SignalR của Backend thay cho trình duyệt rồi đẩy xuống trang qua Server-Sent Events
+builder.Services.AddSingleton<RentalCamera.Services.ThongBaoTucThoi>();
 
 // Session
 builder.Services.AddSession(options =>

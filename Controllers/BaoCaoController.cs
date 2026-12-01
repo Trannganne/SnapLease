@@ -1,9 +1,7 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
-using RentalCamera.Data;
 using RentalCamera.Services;
 using RentalCamera.ViewModels;
 
@@ -11,14 +9,9 @@ namespace RentalCamera.Controllers;
 
 public class BaoCaoController : BaseController
 {
-    private readonly RentalCameraDbContext _db;
     private readonly IHttpClientFactory _clients;
 
-    public BaoCaoController(RentalCameraDbContext db, IHttpClientFactory clients)
-    {
-        _db = db;
-        _clients = clients;
-    }
+    public BaoCaoController(IHttpClientFactory clients) => _clients = clients;
 
     /// <summary>Các báo cáo chi tiết lấy từ API /api/bao-cao. Ba loại đầu xuất được Excel/PDF.</summary>
     public static readonly (string Ma, string Ten, string DuongDan, bool XuatFile)[] LoaiChiTiet =
@@ -45,25 +38,45 @@ public class BaoCaoController : BaseController
     public async Task<IActionResult> Index(string ky = "thang", string? loai = null, DateTime? tuNgay = null,
         DateTime? denNgay = null, string? maCuaHang = null)
     {
-        // PHÂN QUYỀN: nhân viên chỉ xem báo cáo chi nhánh của mình
+        // PHÂN QUYỀN: nhân viên chỉ xem báo cáo chi nhánh của mình (Backend cũng tự giới hạn)
         var store = MaCuaHangNhanVien;
-        var hopDong = IsAdmin ? _db.HopDong : _db.HopDong.Where(x => x.MaCuaHang == store);
-        var thietBi = IsAdmin ? _db.ThietBi : _db.ThietBi.Where(x => x.MaCuaHang == store);
-
-        var doanhThu = await DoanhThuService.LayAsync(_db, IsAdmin ? null : store);
-        var count = await hopDong.CountAsync(x => x.TrangThai != "DA_HUY");
-        var dev = await thietBi.CountAsync(x => x.TrangThai != "DU_PHONG");
-        var rent = await thietBi.CountAsync(x => x.TrangThai == "DANG_THUE" || x.TrangThai == "DANG_GIU");
-
         var now = DateTime.Today;
         var theoTuan = ky == "tuan";
         var currentStart = theoTuan ? now.AddDays(-(((int)now.DayOfWeek + 6) % 7)) : new DateTime(now.Year, now.Month, 1);
         var previousStart = theoTuan ? currentStart.AddDays(-7) : currentStart.AddMonths(-1);
         var currentEnd = theoTuan ? currentStart.AddDays(7) : currentStart.AddMonths(1);
 
+        List<RentalCamera.Models.CuaHang> chiNhanh;
+        List<ThietBiDong> thietBi;
+        var doanhThu = new List<DoanhThuDong>();
+        var donThue = new List<DonThueDong>();
+        decimal hienTai = 0, truoc = 0;
+        try
+        {
+            chiNhanh = await LayChiNhanhAsync();
+            thietBi = await Api.GetAsync<List<ThietBiDong>>("api/thiet-bi");
+            // Báo cáo doanh thu và đơn thuê của Backend tính theo từng chi nhánh: Admin cộng các chi nhánh
+            foreach (var s in IsAdmin ? chiNhanh.Select(x => x.MaCuaHang) : new[] { store! })
+            {
+                var ma = Uri.EscapeDataString(s);
+                doanhThu.AddRange((await Api.GetAsync<BackendApi.CoDuLieu<DoanhThuDong>>(
+                    $"api/bao-cao/doanh-thu?maCuaHang={ma}&tuNgay=2000-01-01&denNgay={now:yyyy-MM-dd}")).DuLieu);
+                donThue.AddRange((await Api.GetAsync<BackendApi.CoDuLieu<DonThueDong>>(
+                    $"api/bao-cao/don-thue?maCuaHang={ma}&tuNgay=2000-01-01&denNgay={now:yyyy-MM-dd}")).DuLieu);
+                hienTai += (await Api.GetAsync<BackendApi.CoDuLieu<DoanhThuDong>>(
+                    $"api/bao-cao/doanh-thu?maCuaHang={ma}&tuNgay={currentStart:yyyy-MM-dd}&denNgay={currentEnd.AddDays(-1):yyyy-MM-dd}")).DuLieu.Sum(x => x.TongTien);
+                truoc += (await Api.GetAsync<BackendApi.CoDuLieu<DoanhThuDong>>(
+                    $"api/bao-cao/doanh-thu?maCuaHang={ma}&tuNgay={previousStart:yyyy-MM-dd}&denNgay={currentStart.AddDays(-1):yyyy-MM-dd}")).DuLieu.Sum(x => x.TongTien);
+            }
+        }
+        catch (ApiException ex) { return LoiApi(ex); }
+
+        var dev = thietBi.Count(x => x.TrangThai != "DU_PHONG");
+        var rent = thietBi.Count(x => x.TrangThai is "DANG_THUE" or "DANG_GIU");
+
         ViewBag.Ky = theoTuan ? "tuan" : "thang";
-        ViewBag.DoanhThuHienTai = doanhThu.Where(x => x.ThoiGian >= currentStart && x.ThoiGian < currentEnd).Sum(x => x.SoTien);
-        ViewBag.DoanhThuTruoc = doanhThu.Where(x => x.ThoiGian >= previousStart && x.ThoiGian < currentStart).Sum(x => x.SoTien);
+        ViewBag.DoanhThuHienTai = hienTai;
+        ViewBag.DoanhThuTruoc = truoc;
         ViewBag.KyHienTai = $"{currentStart:dd/MM/yyyy} - {currentEnd.AddDays(-1):dd/MM/yyyy}";
         ViewBag.KyTruoc = $"{previousStart:dd/MM/yyyy} - {currentStart.AddDays(-1):dd/MM/yyyy}";
 
@@ -76,20 +89,24 @@ public class BaoCaoController : BaseController
         ViewBag.TuNgay = tu;
         ViewBag.DenNgay = den;
         ViewBag.MaCuaHang = cuaHangChon;
-        ViewBag.ChiNhanh = IsAdmin ? await _db.CuaHang.AsNoTracking().OrderBy(x => x.TenCuaHang).ToListAsync() : null;
+        ViewBag.ChiNhanh = IsAdmin ? chiNhanh : null;
         ViewBag.BangBaoCao = await DocBaoCaoAsync(loaiChon, tu, den, cuaHangChon);
 
         return View(new ReportVM
         {
-            DoanhThu = doanhThu.Sum(x => x.SoTien),
-            DonThanhCong = count,
+            DoanhThu = doanhThu.Sum(x => x.TongTien),
+            DonThanhCong = donThue.Where(x => x.TrangThai != "DA_HUY").Sum(x => x.SoLuong),
             TongThietBi = dev,
             TyLeLapDay = dev == 0 ? 0 : (decimal)rent / dev * 100,
-            DoanhThuTheoLoai = doanhThu.GroupBy(x => x.Loai).ToDictionary(g => g.Key, g => g.Sum(x => x.SoTien)),
-            TinhTrangThietBi = await thietBi.GroupBy(x => x.TrangThai).ToDictionaryAsync(g => g.Key, g => g.Count()),
-            DonTheoTrangThai = await hopDong.GroupBy(x => x.TrangThai).ToDictionaryAsync(g => g.Key, g => g.Count())
+            DoanhThuTheoLoai = doanhThu.GroupBy(x => x.LoaiThanhToan).ToDictionary(g => g.Key, g => g.Sum(x => x.TongTien)),
+            TinhTrangThietBi = thietBi.GroupBy(x => x.TrangThai).ToDictionary(g => g.Key, g => g.Count()),
+            DonTheoTrangThai = donThue.GroupBy(x => x.TrangThai).ToDictionary(g => g.Key, g => g.Sum(x => x.SoLuong))
         });
     }
+
+    private sealed class ThietBiDong { public string TrangThai { get; set; } = ""; }
+    private sealed class DoanhThuDong { public int Nam { get; set; } public int Thang { get; set; } public string LoaiThanhToan { get; set; } = ""; public decimal TongTien { get; set; } }
+    private sealed class DonThueDong { public string TrangThai { get; set; } = ""; public int SoLuong { get; set; } }
 
     /// <summary>Tải file Excel/PDF của báo cáo qua API /api/bao-cao/xuat.</summary>
     public async Task<IActionResult> Xuat(string loai, string dinhDang, DateTime? tuNgay, DateTime? denNgay, string? maCuaHang)

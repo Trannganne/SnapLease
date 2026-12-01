@@ -1,4 +1,4 @@
-﻿using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 namespace RentalCamera.Models;
 
@@ -23,7 +23,7 @@ public class ChiTietHopDong { [Key] public string MaChiTietHopDong {get;set;}=""
  /* Các cột kết quả kiểm tra khi nhận trả (đã có sẵn trong DB Schema33) - dùng cho lịch sử bảo trì */
  public string? KetQuaKiemTra {get;set;} public bool? ThieuPhuKien {get;set;} public string? TinhTrangPhuKien {get;set;} public string? LoaiNgoaiLeNhanTra {get;set;} public string? LyDoNgoaiLeNhanTra {get;set;} }
 public class ThanhToan { [Key] public string MaThanhToan {get;set;}=""; public string MaHopDong {get;set;}=""; public decimal SoTien {get;set;} public string LoaiThanhToan {get;set;}=""; public string PhuongThuc {get;set;}=""; public string? MaGiaoDich {get;set;} public DateTime? ThoiGian {get;set;} public string TrangThai {get;set;}=""; public string? NoiDungChuyenKhoan {get;set;} }
-public class PhuLuc { [Key] public string MaPhuLuc {get;set;}=""; public string MaHopDong {get;set;}=""; public DateTime NgayLap {get;set;} public DateTime ThoiHanTraMoi {get;set;} public decimal ChiPhiPhatSinh {get;set;} public decimal TienCocBoSung {get;set;} public string? GhiChu {get;set;} public string? LyDoGiaHan {get;set;} public string TrangThai {get;set;}=""; public DateTime? HanXuLyUtc {get;set;} public DateTime? HanKyUtc {get;set;} }
+public class PhuLuc { [Key] public string MaPhuLuc {get;set;}=""; public string MaHopDong {get;set;}=""; public DateTime NgayLap {get;set;} public DateTime ThoiHanTraMoi {get;set;} public decimal ChiPhiPhatSinh {get;set;} public decimal TienCocBoSung {get;set;} public string? GhiChu {get;set;} public string? LyDoGiaHan {get;set;} public string TrangThai {get;set;}=""; public DateTime? HanXuLyUtc {get;set;} public DateTime? HanKyUtc {get;set;} public DateTime? HieuLucTu {get;set;} public DateTime? DuyetLucUtc {get;set;} public DateTime? KyLucUtc {get;set;} public string? NguoiXuLy {get;set;} public string? NoiDungJson {get;set;} public string? MaBamNoiDung {get;set;} public string? MaBamTepPdf {get;set;} public string? PhienBanDieuKhoan {get;set;} }
 // Giao dịch VNPAY: dòng LaThuThua là tiền khách trả dư, cần hoàn lại
 public class YeuCauThanhToanVnpay { [Key] public string MaYeuCau {get;set;}=""; public string MaThanhToan {get;set;}=""; public decimal SoTien {get;set;} public string TrangThai {get;set;}=""; public bool LaThuThua {get;set;} }
 public class PhieuPhat { [Key] public string MaPhieuPhat {get;set;}=""; public string MaChiTietHopDong {get;set;}=""; public string LoaiViPham {get;set;}=""; public decimal SoTien {get;set;} public string MoTa {get;set;}=""; public DateTime NgayLap {get;set;} public string TrangThai {get;set;}=""; }
@@ -38,3 +38,7 @@ public class PhanBoQuyetToan { [Key] public string Id {get;set;}=""; public stri
 
 // Ảnh biên bản bàn giao / nhận lại / hư hỏng (bảng có sẵn trong DB Schema33, chỉ đọc)
 public class AnhBienBan { [Key] public string MaAnhBienBan {get;set;}=""; public string MaChiTietHopDong {get;set;}=""; public string Loai {get;set;}=""; public string DuongDanAnh {get;set;}=""; public string? MoTa {get;set;} public DateTime ThoiGianChup {get;set;} }
+
+// Hồ sơ hủy / đối soát hủy hợp đồng (Backend ghi). Web chỉ đọc: LoaiHuy = KHONG_DEN là khách không đến nhận máy.
+// CanCuNgoaiLeHuy có giá trị (BAT_KHA_KHANG, LOI_CUA_HANG) nghĩa là được miễn, không tính lỗi cho khách.
+public class DoiSoatHuyHopDong { [Key] public string MaHopDong {get;set;}=""; public DateTime HuyLucUtc {get;set;} public string LoaiHuy {get;set;}=""; public string LyDoHuy {get;set;}=""; public decimal TyLeKhauTruHuy {get;set;} public string? CanCuNgoaiLeHuy {get;set;} public decimal TienCocDaThuKhiHuy {get;set;} public decimal TienKhauTruHuy {get;set;} public decimal TienCocPhaiHoanKhiHuy {get;set;} public decimal TienThuePhaiHoanKhiHuy {get;set;} }

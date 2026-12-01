@@ -1,8 +1,7 @@
 ﻿using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
-using RentalCamera.Data;
+using RentalCamera.Services;
 using RentalCamera.ViewModels;
 
 namespace RentalCamera.Controllers;
@@ -13,14 +12,9 @@ public class LichThueController : BaseController
     private const int BufferMacDinhPhut = 120;
     private const int SoNgayKiemTraToiDa = 90;
 
-    private readonly RentalCameraDbContext _db;
     private readonly IHttpClientFactory _clients;
 
-    public LichThueController(RentalCameraDbContext db, IHttpClientFactory clients)
-    {
-        _db = db;
-        _clients = clients;
-    }
+    public LichThueController(IHttpClientFactory clients) => _clients = clients;
 
     public async Task<IActionResult> Index(
         DateTime? tuNgay,
@@ -47,43 +41,49 @@ public class LichThueController : BaseController
         var xemTatCa = IsAdmin && string.IsNullOrWhiteSpace(chiNhanh);
         if (IsAdmin && !xemTatCa) store = chiNhanh!.Trim();
         ViewBag.ChiNhanh = IsAdmin && !xemTatCa ? store : null;
-        ViewBag.TenChiNhanh = ViewBag.ChiNhanh == null ? null
-            : await _db.CuaHang.AsNoTracking().Where(x => x.MaCuaHang == store).Select(x => x.TenCuaHang).FirstOrDefaultAsync();
+        var storeQuery = xemTatCa || string.IsNullOrWhiteSpace(store) ? "" : "maCuaHang=" + Uri.EscapeDataString(store);
 
-        // Danh sách hợp đồng gần đây
-        var contracts = await _db.HopDong
-            .Include(x => x.KhachThue)
-            .Where(x => xemTatCa || x.MaCuaHang == store)
-            .Where(x =>
-                x.ThoiGianTraDuKien >= fromDate.Date.AddDays(-7) &&
-                x.ThoiGianBanGiao < fromDate.Date.AddDays(14))
-            .OrderBy(x => x.ThoiGianBanGiao)
-            .ToListAsync();
+        List<RentalCamera.Models.ThietBi> allDevices;
+        List<ApiDto.LichThueApi> lich;
+        try
+        {
+            if (ViewBag.ChiNhanh != null)
+                ViewBag.TenChiNhanh = (await Api.GetAsync<ApiDto.CuaHangApi>($"api/cua-hang/{Uri.EscapeDataString(store!)}")).TenCuaHang;
 
-        // Danh sách thiết bị
-        var devices = _db.ThietBi
-            .Include(x => x.DongMay)
-            .Where(x => x.TrangThai != "DU_PHONG")
-            .Where(x => xemTatCa || x.MaCuaHang == store)
-            .AsQueryable();
+            // Thiết bị (Backend tự giới hạn chi nhánh của nhân viên)
+            allDevices = (await Api.GetAsync<List<ApiDto.ThietBiApi>>("api/thiet-bi?" + storeQuery))
+                .Where(x => x.TrangThai != "DU_PHONG").Select(x => x.ToEntity()).ToList();
+
+            // Lịch thuê theo thiết bị đã phân bổ, từ trước tới hết khoảng cần xem (cần cả hợp đồng quá hạn chưa trả)
+            var den = new[] { toDate.AddDays(1), fromDate.Date.AddDays(14) }.Max();
+            lich = await Api.GetAsync<List<ApiDto.LichThueApi>>($"api/lich-thue?denNgay={den:yyyy-MM-ddTHH:mm:ss}&{storeQuery}");
+        }
+        catch (ApiException ex) { return LoiApi(ex); }
+
+        // Hợp đồng gần đây (kể cả hợp đồng chưa phân bổ máy), từ API danh sách hợp đồng
+        List<RentalCamera.Models.HopDong> contracts;
+        try
+        {
+            contracts = (await ApiDto.DocHopDongAsync(Api, xemTatCa ? null : store))
+                .Where(x => x.ThoiGianTraDuKien >= fromDate.Date.AddDays(-7) && x.ThoiGianBanGiao < fromDate.Date.AddDays(14))
+                .OrderBy(x => x.ThoiGianBanGiao)
+                .Select(x => x.ToEntity()).ToList();
+        }
+        catch (ApiException ex) { return LoiApi(ex); }
 
         // Tìm kiếm
+        IEnumerable<RentalCamera.Models.ThietBi> devices = allDevices;
         if (!string.IsNullOrWhiteSpace(q))
         {
             devices = devices.Where(x =>
-                x.MaThietBi.Contains(q) ||
-                x.SoSerial.Contains(q) ||
-                (x.DongMay != null &&
-                 x.DongMay.TenDongMay.Contains(q))
-            );
+                x.MaThietBi.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                x.SoSerial.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                (x.DongMay != null && x.DongMay.TenDongMay.Contains(q, StringComparison.OrdinalIgnoreCase)));
         }
 
-        var phanTrang = TaoPhanTrang(trang, await devices.CountAsync());
-        var list = await devices
-            .OrderBy(x => x.MaThietBi)
-            .Skip(phanTrang.BoQua)
-            .Take(phanTrang.KichThuoc)
-            .ToListAsync();
+        var filtered = devices.OrderBy(x => x.MaThietBi).ToList();
+        var phanTrang = TaoPhanTrang(trang, filtered.Count);
+        var list = filtered.Skip(phanTrang.BoQua).Take(phanTrang.KichThuoc).ToList();
 
         // Số máy còn trống theo dòng máy: Backend đã trừ giữ chỗ và hợp đồng chưa phân bổ máy
         var pairs = list.Select(x => (x.MaCuaHang, x.MaDongMay)).Distinct().ToList();
@@ -93,26 +93,20 @@ public class LichThueController : BaseController
         var now = DateTime.Now;
         var fromWithBuffer = fromDate.AddMinutes(-bufferPhut);
         var toWithBuffer = toDate.AddMinutes(bufferPhut);
-        var busy = await (
-            from ct in _db.ChiTietHopDong
-            join hd in _db.HopDong
-                on ct.MaHopDong equals hd.MaHopDong
-            where hd.TrangThai != "DA_HUY"
-                  && hd.TrangThai != "HOAN_THANH"   // hợp đồng đã xong không còn chiếm máy
-                  && ct.NgayNhanThucTe == null      // máy đã nhận lại thì coi như trống
-                  && (xemTatCa || hd.MaCuaHang == store)
+        var busy = lich
+            .Where(hd => hd.TrangThai is not ("DA_HUY" or "HOAN_THANH" or "CHO_HOAN_TRA") // đã xong hoặc đã nhận lại máy
                   && hd.ThoiGianBanGiao < toWithBuffer
                   && (hd.ThoiGianTraDuKien > fromWithBuffer
                       // Quá hạn chưa trả: máy vẫn ở chỗ khách, chưa biết khi nào về
-                      || (hd.TrangThai == "DANG_THUE" && hd.ThoiGianTraDuKien < now))
-            select ct.MaThietBi
-        )
-        .Distinct()
-        .ToListAsync();
+                      || (hd.TrangThai == "DANG_THUE" && hd.ThoiGianTraDuKien < now)))
+            .Select(x => x.MaThietBi)
+            .Distinct()
+            .ToList();
 
-        ViewBag.MayDenHan = await RentalCamera.Services.BaoTriDinhKy.MayDenHanAsync(_db,
-            HttpContext.RequestServices.GetRequiredService<IWebHostEnvironment>().ContentRootPath,
-            list.Select(x => x.MaThietBi).ToList());
+        List<ApiDto.PhieuBaoTriApi> phieu;
+        try { phieu = await Api.GetAsync<List<ApiDto.PhieuBaoTriApi>>("api/bao-tri?" + storeQuery); }
+        catch (ApiException ex) { return LoiApi(ex); }
+        ViewBag.MayDenHan = BaoTriDinhKy.MayDenHan(lich, phieu, list.Select(x => x.MaThietBi).ToList());
 
         var viewModel = new AvailabilityVM
         {

@@ -381,7 +381,7 @@
 
         <div class="modal-content maintenance-modal">
 
-            <form asp-action="SetStatus" method="post" enctype="multipart/form-data">
+            <form asp-action="SetStatus" method="post">
 
                 @Html.AntiForgeryToken()
 
@@ -496,21 +496,27 @@
 
                     <div class="mb-3" id="maintenancePhotoGroup" hidden>
 
+                        @* Báo hỏng ghi nhận qua API hư hỏng thiết bị của Backend (POST /api/thiet-bi/{id}/hu-hong) *@
                         <label class="form-label" for="maintenancePhotos">
-                            Ảnh tình trạng hỏng
+                            Mức độ hư hỏng
                             <span class="text-danger">*</span>
                         </label>
+                        <select class="form-select mb-2" id="maintenancePhotos" name="mucDo">
+                            <option value="">-- Chọn mức độ --</option>
+                            <option value="NHE">Nhẹ</option>
+                            <option value="TRUNG_BINH">Trung bình</option>
+                            <option value="NANG">Nặng</option>
+                        </select>
 
-                        <input type="file"
-                               class="form-control"
-                               id="maintenancePhotos"
-                               name="anh"
-                               accept="image/jpeg,image/png,image/webp"
-                               multiple />
+                        <label class="form-label" for="maintenanceDamageNote">
+                            Mô tả hư hỏng
+                            <span class="text-danger">*</span>
+                        </label>
+                        <textarea class="form-control mb-2" id="maintenanceDamageNote" name="moTaHuHong" rows="2" maxlength="1000"
+                                  placeholder="Ví dụ: màn hình LCD bị nứt góc trái"></textarea>
 
-                        <small class="muted">JPG, PNG, WEBP, tối đa 5 MB mỗi ảnh và 10 ảnh mỗi lần. Ảnh được lưu trong lịch sử của thiết bị.</small>
-
-                        <div class="d-flex flex-wrap gap-2 mt-2" id="maintenancePhotoPreview"></div>
+                        <label class="form-label" for="maintenanceRepairCost">Chi phí sửa dự kiến (đ)</label>
+                        <input type="number" class="form-control" id="maintenanceRepairCost" name="chiPhiSua" min="0" step="1000" value="0" />
 
                     </div>
 
@@ -553,7 +559,7 @@ document.addEventListener("DOMContentLoaded", function () {
     const newStatus = document.getElementById("maintenanceNewStatus");
     const photoGroup = document.getElementById("maintenancePhotoGroup");
     const photos = document.getElementById("maintenancePhotos");
-    const preview = document.getElementById("maintenancePhotoPreview");
+    const damageNote = document.getElementById("maintenanceDamageNote");
 
     deviceSearch.addEventListener("input", function () {
         const keyword = deviceSearch.value.trim().toLowerCase();
@@ -582,24 +588,14 @@ document.addEventListener("DOMContentLoaded", function () {
         photoGroup.hidden = !broken;
         photos.required = broken;
         photos.disabled = !broken;
+        damageNote.required = broken;
+        damageNote.disabled = !broken;
     }
 
     newStatus.addEventListener("change", syncPhotos);
     syncPhotos();
 
-    photos.addEventListener("change", function () {
-        preview.replaceChildren();
-        Array.from(photos.files).slice(0, 10).forEach(function (file) {
-            const url = URL.createObjectURL(file);
-            const img = document.createElement("img");
-            img.src = url;
-            img.alt = file.name;
-            img.setAttribute("data-no-fallback", "true");
-            img.style.cssText = "width:64px;height:64px;object-fit:cover;border-radius:8px";
-            img.onload = function () { URL.revokeObjectURL(url); };
-            preview.append(img);
-        });
-    });
+
 });
 
 document.addEventListener("DOMContentLoaded", function () {

@@ -1,3 +1,55 @@
-@{ViewData["Title"]="Nhật ký hoạt động";}
-<div class="page-head"><div><h1>Nhật ký hoạt động</h1><p>Theo dõi các thao tác nghiệp vụ quan trọng của nhân viên</p></div></div>
-<div class="panel sl-admin-empty"><i class="bi bi-journal-text"></i><h3>Chưa có dữ liệu nhật ký</h3><p>Hệ thống hiện chưa ghi nhật ký thao tác. Lịch sử của từng hợp đồng xem tại tab Lịch sử xử lý trong chi tiết hợp đồng.</p></div>
+@model List<RentalCamera.Controllers.NhatKyController.NhatKyApi>
+@{
+    ViewData["Title"] = "Nhật ký hoạt động";
+    string HanhDong(string m) => m switch { "POST" => "Tạo / thao tác", "PUT" => "Cập nhật", "PATCH" => "Cập nhật", "DELETE" => "Xóa", _ => m };
+}
+<div class="page-head"><div><h1>Nhật ký hoạt động</h1><p>Các thao tác thay đổi dữ liệu do hệ thống tự ghi (theo dữ liệu của Backend)</p></div></div>
+
+<div class="panel p-3 mb-3">
+    <form method="get" class="row g-2 align-items-end">
+        <div class="col-md-3">
+            <label class="form-label" for="nk-hanh-dong">Loại thao tác</label>
+            <select id="nk-hanh-dong" name="hanhDong" class="form-select">
+                <option value="">Tất cả</option>
+                @foreach (var m in new[] { "POST", "PUT", "PATCH", "DELETE" })
+                {
+                    if ((ViewBag.HanhDong as string) == m) { <option value="@m" selected>@HanhDong(m)</option> }
+                    else { <option value="@m">@HanhDong(m)</option> }
+                }
+            </select>
+        </div>
+        <div class="col-md-3"><label class="form-label" for="nk-tu">Từ ngày</label><input id="nk-tu" type="date" name="tuNgay" class="form-control" value="@ViewBag.TuNgay" /></div>
+        <div class="col-md-3"><label class="form-label" for="nk-den">Đến ngày</label><input id="nk-den" type="date" name="denNgay" class="form-control" value="@ViewBag.DenNgay" /></div>
+        <div class="col-md-3 d-flex gap-2">
+            <button type="submit" class="btn btn-primary"><i class="bi bi-funnel"></i> Lọc</button>
+            <a asp-action="Index" class="btn btn-outline-primary">Đặt lại</a>
+        </div>
+    </form>
+</div>
+
+<div class="panel p-3">
+    <div class="table-responsive">
+        <table class="table table-sm align-middle mb-0">
+            <thead><tr><th>Thời gian</th><th>Tài khoản</th><th>Vai trò</th><th>Thao tác</th><th>Đối tượng</th><th>Chi nhánh</th><th>Kết quả</th></tr></thead>
+            <tbody>
+                @foreach (var x in Model)
+                {
+                    <tr>
+                        <td class="text-nowrap">@RentalCamera.Services.GiamGiaDongMay.GioVietNam(x.ThoiGian).ToString("dd/MM/yyyy HH:mm:ss")</td>
+                        <td>@(x.MaTaiKhoan ?? "—")</td>
+                        <td>@RentalCamera.Services.NhanHienThi.Ma(x.VaiTro)</td>
+                        <td><span class="badge text-bg-light">@HanhDong(x.HanhDong)</span> <small class="text-muted d-block">@x.DuongDan</small></td>
+                        <td>@(x.DoiTuong ?? "—")@if (!string.IsNullOrWhiteSpace(x.MaDoiTuong)) { <small class="text-muted d-block">@x.MaDoiTuong</small> }</td>
+                        <td>@(x.MaCuaHang ?? "—")</td>
+                        <td><span class="badge @(x.TrangThaiHttp < 400 ? "text-bg-success" : "text-bg-warning")">@(x.TrangThaiHttp < 400 ? "Thành công" : "Bị từ chối") (@x.TrangThaiHttp)</span></td>
+                    </tr>
+                }
+                @if (!Model.Any())
+                {
+                    <tr><td colspan="7" class="text-center text-muted py-4">Chưa có nhật ký trong khoảng đã chọn.</td></tr>
+                }
+            </tbody>
+        </table>
+    </div>
+    <partial name="_PhanTrang" />
+</div>

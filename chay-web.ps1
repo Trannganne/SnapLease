@@ -1,4 +1,4 @@
-﻿# Chạy web SnapLease kết nối server.
+﻿# Chạy web SnapLease kết nối API Backend (link trong appsettings.json, ApiSettings:BaseUrl).
 #   powershell -ExecutionPolicy Bypass -File .\chay-web.ps1          -> chỉ chạy web ở http://localhost:5001
 #   powershell -ExecutionPolicy Bypass -File .\chay-web.ps1 -Link    -> chạy web và bật link Tailscale Funnel
 param(
@@ -25,33 +25,35 @@ $sdk = & dotnet --list-sdks 2>$null | Where-Object { $_ -match '^8\.' }
 if (-not $sdk) { Dung "Máy chưa có .NET SDK 8 (chỉ có Runtime hoặc bản khác). Cài .NET SDK 8 rồi chạy lại." }
 Write-Host "[OK] .NET SDK 8"
 
-# 2. Tailscale
-$tailscale = Get-Command tailscale -ErrorAction SilentlyContinue
-if (-not $tailscale -and (Test-Path 'C:\Program Files\Tailscale\tailscale.exe')) {
-    $tailscale = Get-Command 'C:\Program Files\Tailscale\tailscale.exe'
+# 2. API Backend (web chỉ làm việc qua API, không nối thẳng CSDL)
+$apiUrl = $null
+try { $apiUrl = (Get-Content (Join-Path $PSScriptRoot 'appsettings.json') -Raw | ConvertFrom-Json).ApiSettings.BaseUrl } catch { }
+if (-not $apiUrl) { Dung "Chưa cấu hình ApiSettings:BaseUrl trong appsettings.json (link API Backend, ví dụ link ngrok)." }
+if (-not $apiUrl.EndsWith('/')) { $apiUrl += '/' }
+$apiOk = $false
+for ($i = 0; $i -lt 3 -and -not $apiOk; $i++) {
+    try {
+        $r = Invoke-WebRequest ($apiUrl + 'api/health') -Headers @{ 'ngrok-skip-browser-warning' = '1' } -UseBasicParsing -TimeoutSec 15
+        $apiOk = $r.StatusCode -eq 200 -and $r.Content -match '"status"\s*:\s*"ok"'
+    } catch { Start-Sleep 3 }
 }
-if (-not $tailscale) { Dung "Chưa cài Tailscale. Cài tại https://tailscale.com/download và đăng nhập vào mạng của nhóm." }
-& $tailscale.Source status *> $null
-if ($LASTEXITCODE -ne 0) { Dung "Tailscale chưa kết nối. Mở Tailscale và đăng nhập (Connect)." }
-Write-Host "[OK] Tailscale đang kết nối"
-
-# 3. Thông tới CSDL server
-$tcp = New-Object Net.Sockets.TcpClient
-try {
-    $ok = $tcp.ConnectAsync('100.117.159.33', 14330).Wait(5000) -and $tcp.Connected
-} catch { $ok = $false } finally { $tcp.Dispose() }
-if (-not $ok) {
-    Dung "Không kết nối được CSDL server 100.117.159.33:14330. Kiểm tra máy đã ở trong mạng Tailscale của nhóm và máy server đang bật."
+if (-not $apiOk) {
+    Dung "Không gọi được API Backend tại $apiUrl. Nhờ bạn phụ trách backend kiểm tra máy Docker và cửa sổ ngrok đang mở."
 }
-Write-Host "[OK] Kết nối được CSDL server"
+Write-Host "[OK] API Backend hoạt động: $apiUrl"
 
-# Bỏ các biến môi trường có thể trỏ web sang cấu hình khác, để dùng đúng appsettings.json (server)
+# Bỏ các biến môi trường có thể trỏ web sang cấu hình khác, để dùng đúng appsettings.json
 foreach ($k in 'ConnectionStrings__RentalCameraConnection', 'ApiSettings__BaseUrl', 'ASPNETCORE_ENVIRONMENT', 'ASPNETCORE_URLS') {
     Remove-Item "env:$k" -ErrorAction SilentlyContinue
 }
 
-# 4. Bật link (tùy chọn)
+# 3. Bật link (tùy chọn, cần Tailscale)
 if ($Link) {
+    $tailscale = Get-Command tailscale -ErrorAction SilentlyContinue
+    if (-not $tailscale -and (Test-Path 'C:\Program Files\Tailscale\tailscale.exe')) {
+        $tailscale = Get-Command 'C:\Program Files\Tailscale\tailscale.exe'
+    }
+    if (-not $tailscale) { Dung "Bật link cần Tailscale. Cài tại https://tailscale.com/download rồi đăng nhập." }
     Write-Host ""
     Write-Host "== Bật link Tailscale Funnel cho cổng $Port ==" -ForegroundColor Cyan
     & $tailscale.Source funnel --bg $Port

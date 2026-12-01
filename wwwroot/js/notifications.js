@@ -1,4 +1,4 @@
-document.addEventListener("DOMContentLoaded", () => {
+﻿document.addEventListener("DOMContentLoaded", () => {
     const bell = document.getElementById("notificationBell");
     const dropdown = document.getElementById("notificationDropdown");
     const badge = document.getElementById("notificationBadge");
@@ -26,6 +26,7 @@ document.addEventListener("DOMContentLoaded", () => {
         { key: "hop-dong", label: "Hợp đồng" },
         { key: "thanh-toan", label: "Thanh toán" },
         { key: "gia-han", label: "Gia hạn" },
+        { key: "tin-nhan", label: "Tin nhắn" },
         { key: "khac", label: "Khác" }
     ];
     function categoryOf(item) {
@@ -35,6 +36,7 @@ document.addEventListener("DOMContentLoaded", () => {
         if (code.startsWith("STORE_RETURN") || code.startsWith("RETURN_")) return "nhan-tra";
         if (type === "THANH_TOAN" || type === "HOAN_TIEN") return "thanh-toan";
         if (type === "GIA_HAN") return "gia-han";
+        if (type === "TIN_NHAN") return "tin-nhan";
         if (type === "HOP_DONG") return "hop-dong";
         return "khac";
     }
@@ -56,6 +58,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const targetUrl = item => {
         const type = item.targetType ?? item.TargetType;
         const id = item.targetId ?? item.TargetId;
+        if (type === "TIN_NHAN") return "/TinNhan"; // khách gửi tin nhắn: mở trang chat
         return type === "HOP_DONG" && id
             ? `/DonThue/Details/${encodeURIComponent(id)}`
             : null;
@@ -306,12 +309,32 @@ document.addEventListener("DOMContentLoaded", () => {
 
     loadNotifications();
 
+    // Backend không đẩy thông báo tức thời (không có SignalR/WebSocket) nên web hỏi định kỳ.
+    // Trước đây trang bị coi là "ẩn" (tab nền, cửa sổ bị che, khung xem trước) thì bỏ qua lượt hỏi
+    // và chỉ cập nhật khi tải lại trang. Nay luôn hỏi: 15 giây khi đang xem, 60 giây khi trang ẩn.
+    let lanCuoi = Date.now();
+    const lamMoi = () => { lanCuoi = Date.now(); loadNotifications(); };
     setInterval(() => {
-        if (!document.hidden) loadNotifications();
-    }, POLL_MS);
+        if (Date.now() - lanCuoi >= (document.hidden ? 60000 : POLL_MS) - 500) lamMoi();
+    }, 5000);
 
-    // Quay lại tab thì cập nhật ngay, không chờ tới lượt kiểm tra kế tiếp
-    document.addEventListener("visibilitychange", () => {
-        if (!document.hidden) loadNotifications();
-    });
+    // Thông báo tức thời: máy chủ web nối hub SignalR của Backend và đẩy sự kiện xuống qua Server-Sent Events.
+    // Mỗi sự kiện (hiện Backend đẩy cho tin nhắn chat) làm mới chuông, số trên nút chat và trang chat ngay lập tức.
+    // Mất kết nối thì EventSource tự nối lại; việc hỏi định kỳ ở trên vẫn chạy làm dự phòng.
+    if (window.EventSource) {
+        const nguon = new EventSource("/ThongBao/SuKien");
+        nguon.onmessage = e => {
+            let suKien = {};
+            try { suKien = JSON.parse(e.data); } catch { }
+            lamMoi();
+            window.slCapNhatChat?.();
+            document.dispatchEvent(new CustomEvent("sl-tuc-thoi", { detail: suKien }));
+        };
+        window.addEventListener("pagehide", () => nguon.close());
+    }
+
+    // Quay lại trang (đổi tab, bấm vào cửa sổ, nút Quay lại của trình duyệt) thì cập nhật ngay
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) lamMoi(); });
+    window.addEventListener("focus", lamMoi);
+    window.addEventListener("pageshow", e => { if (e.persisted) lamMoi(); });
 });

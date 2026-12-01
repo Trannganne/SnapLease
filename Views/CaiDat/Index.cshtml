@@ -5,7 +5,7 @@
     var vaiTro = NhanHienThi.Ma(ViewBag.Role as string);
     var hoTen = Model?.HoTen ?? tenDangNhap;
 }
-<div class="page-head"><div><p>Cài đặt › Hồ sơ tài khoản</p><h1>Hồ sơ tài khoản</h1><p>Thông tin tài khoản đang đăng nhập. Liên hệ quản trị viên nếu cần thay đổi.</p></div></div>
+<div class="page-head"><div><p>Cài đặt › Hồ sơ tài khoản</p><h1>Hồ sơ tài khoản</h1><p>Thông tin tài khoản đang đăng nhập. Liên hệ quản trị viên nếu cần thay đổi thông tin; mật khẩu bạn tự đổi ở bên dưới.</p></div></div>
 <div class="row g-3">
     <div class="col-lg-4">
         <div class="panel profile">
@@ -29,6 +29,10 @@
             {
                 <p class="text-muted mb-0">Tài khoản quản trị này không có hồ sơ nhân viên nên chưa có thông tin liên hệ.</p>
             }
+            else if (ViewBag.HoSoRutGon == true)
+            {
+                <p class="text-muted mb-0">Chi nhánh: <b>@Model.MaCuaHang</b>. Thông tin liên hệ do quản trị viên quản lý; liên hệ quản trị viên nếu cần xem hoặc thay đổi.</p>
+            }
             else
             {
                 <div class="row g-3">
@@ -39,5 +43,109 @@
                 </div>
             }
         </div>
+
+        <div class="panel mt-3" id="doi-mat-khau">
+            <h3><i class="bi bi-key me-2"></i>Đổi mật khẩu</h3>
+            <p class="text-muted small">Nhập đúng mật khẩu hiện tại để đặt mật khẩu mới. Đổi xong bạn sẽ được đăng xuất và đăng nhập lại bằng mật khẩu mới.</p>
+            <form asp-controller="CaiDat" asp-action="DoiMatKhau" method="post" autocomplete="off" id="form-doi-mat-khau">
+                @Html.AntiForgeryToken()
+                <input type="text" name="username" value="@tenDangNhap" autocomplete="username" hidden>
+                <div class="row g-3">
+                    <div class="col-md-12">
+                        <label for="mk-cu">Mật khẩu hiện tại <span class="text-danger">*</span></label>
+                        <input id="mk-cu" name="matKhauCu" type="password" class="form-control" autocomplete="current-password" required maxlength="128">
+                    </div>
+                    <div class="col-md-6">
+                        <label for="mk-moi">Mật khẩu mới <span class="text-danger">*</span></label>
+                        <input id="mk-moi" name="matKhauMoi" type="password" class="form-control" autocomplete="new-password" required minlength="8" maxlength="128" aria-describedby="mk-quy-tac">
+                    </div>
+                    <div class="col-md-6">
+                        <label for="mk-xac-nhan">Nhập lại mật khẩu mới <span class="text-danger">*</span></label>
+                        <input id="mk-xac-nhan" name="xacNhanMatKhau" type="password" class="form-control" autocomplete="new-password" required minlength="8" maxlength="128">
+                    </div>
+                    <div class="col-12">
+                        <p id="mk-quy-tac" class="small text-muted mb-0">@RentalCamera.Controllers.CaiDatController.QuyTacMatKhau</p>
+                        <label class="small mt-2"><input type="checkbox" id="mk-hien" class="form-check-input me-1">Hiện mật khẩu</label>
+                    </div>
+                    <div class="col-12">
+                        <button type="submit" class="btn btn-primary"><i class="bi bi-check2-circle me-1"></i>Đổi mật khẩu</button>
+                    </div>
+                </div>
+            </form>
+        </div>
+
+        @if (ViewBag.IsAdmin as bool? == true)
+        {
+            <div class="panel mt-3" id="sao-luu">
+                <h3><i class="bi bi-database me-2"></i>Sao lưu và khôi phục dữ liệu</h3>
+                <div class="d-flex flex-wrap gap-2">
+                    <button type="button" class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#modal-backup"><i class="bi bi-cloud-arrow-down me-1"></i>Backup</button>
+                    <button type="button" class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#modal-restore"><i class="bi bi-arrow-counterclockwise me-1"></i>Restore</button>
+                </div>
+            </div>
+
+            <div class="modal fade" id="modal-backup" tabindex="-1" aria-labelledby="modal-backup-title" aria-hidden="true">
+                <div class="modal-dialog modal-dialog-centered modal-lg"><div class="modal-content">
+                    <div class="modal-header"><h5 class="modal-title" id="modal-backup-title">Sao lưu cơ sở dữ liệu</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button></div>
+                    <div class="modal-body">
+                        <ol class="small">
+                            <li>Trên máy chứa Backend, mở PowerShell tại thư mục mã nguồn Backend.</li>
+                            <li>Chạy lệnh dưới đây, nhập mật khẩu <code>sa</code> của SQL Server khi được hỏi.</li>
+                            <li>File sao lưu <code>.bak</code> được lưu trong <code>Database\Backups</code>, tên kèm ngày giờ tạo.</li>
+                        </ol>
+                        <div class="input-group">
+                            <input class="form-control font-monospace small" readonly value=".\Database\Backup-RentalCamera.ps1 -DatabaseName RentalCameraDb20" aria-label="Lệnh sao lưu">
+                            <button class="btn btn-outline-secondary" type="button" data-sao-chep><i class="bi bi-clipboard"></i> Sao chép</button>
+                        </div>
+                        <p class="small text-muted mt-2 mb-0">Không đưa file <code>.bak</code> lên Git hay gửi qua kênh công khai vì chứa toàn bộ dữ liệu khách hàng.</p>
+                    </div>
+                </div></div>
+            </div>
+
+            <div class="modal fade" id="modal-restore" tabindex="-1" aria-labelledby="modal-restore-title" aria-hidden="true">
+                <div class="modal-dialog modal-dialog-centered modal-lg"><div class="modal-content">
+                    <div class="modal-header"><h5 class="modal-title" id="modal-restore-title">Khôi phục cơ sở dữ liệu</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button></div>
+                    <div class="modal-body">
+                        <div class="alert alert-danger small py-2"><i class="bi bi-exclamation-triangle me-1"></i>Khôi phục sẽ <b>thay toàn bộ dữ liệu hiện tại</b> bằng dữ liệu trong file sao lưu. Mọi đơn thuê, thanh toán phát sinh sau lúc sao lưu sẽ mất. Hãy Backup bản hiện tại trước.</div>
+                        <ol class="small">
+                            <li>Báo nhân viên ngừng thao tác: trong lúc khôi phục, hệ thống ngắt mọi kết nối đang mở.</li>
+                            <li>Trên máy chứa Backend, chạy lệnh dưới đây, thay tên file bằng file <code>.bak</code> cần khôi phục.</li>
+                            <li>Gõ đúng chữ <code>RESTORE</code> để xác nhận, rồi nhập mật khẩu <code>sa</code>.</li>
+                            <li>Xong, tải lại trang web và kiểm tra dữ liệu.</li>
+                        </ol>
+                        <div class="input-group">
+                            <input class="form-control font-monospace small" readonly value=".\Database\Restore-RentalCamera.ps1 -BackupFile .\Database\Backups\RentalCameraDb20-YYYYMMDD-HHMMSS.bak -DatabaseName RentalCameraDb20" aria-label="Lệnh khôi phục">
+                            <button class="btn btn-outline-secondary" type="button" data-sao-chep><i class="bi bi-clipboard"></i> Sao chép</button>
+                        </div>
+                    </div>
+                </div></div>
+            </div>
+        }
     </div>
 </div>
+
+<script>
+    (() => {
+        const form = document.getElementById('form-doi-mat-khau');
+        const moi = document.getElementById('mk-moi');
+        const xacNhan = document.getElementById('mk-xac-nhan');
+        document.getElementById('mk-hien').addEventListener('change', e => {
+            form.querySelectorAll('input[type="password"], input[data-mk]').forEach(i => {
+                i.dataset.mk = '1';
+                i.type = e.target.checked ? 'text' : 'password';
+            });
+        });
+        const kiemTra = () => xacNhan.setCustomValidity(
+            xacNhan.value && xacNhan.value !== moi.value ? 'Mật khẩu xác nhận không khớp.' : '');
+        moi.addEventListener('input', kiemTra);
+        xacNhan.addEventListener('input', kiemTra);
+    })();
+</script>
+<script>
+    document.querySelectorAll('[data-sao-chep]').forEach(nut => nut.addEventListener('click', async () => {
+        const o = nut.previousElementSibling;
+        try { await navigator.clipboard.writeText(o.value); } catch { o.select(); document.execCommand('copy'); }
+        nut.innerHTML = '<i class="bi bi-check2"></i> Đã chép';
+        setTimeout(() => nut.innerHTML = '<i class="bi bi-clipboard"></i> Sao chép', 2000);
+    }));
+</script>

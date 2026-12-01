@@ -1,17 +1,71 @@
 @model IEnumerable<RentalCamera.Models.PhuLuc>
-@{ViewData["Title"]="Quản lý gia hạn";}
+@{
+    ViewData["Title"] = "Quản lý gia hạn";
+    var tab = ViewBag.Tab as string ?? "cho-duyet";
+    var khach = ViewBag.KhachHang as Dictionary<string, string> ?? new();
+    var cacTrangThai = ViewBag.CacTrangThai as List<string> ?? new();
+    string? GioVn(DateTime? utc) => utc.HasValue ? DateTime.SpecifyKind(utc.Value, DateTimeKind.Utc).ToLocalTime().ToString("dd/MM/yyyy HH:mm") : null;
+}
 <div class="page-head"><h1>Quản lý gia hạn hợp đồng</h1></div>
+
+<ul class="nav nav-tabs mb-3">
+    <li class="nav-item"><a class="nav-link @(tab == "cho-duyet" ? "active" : "")" aria-current="@(tab == "cho-duyet" ? "page" : null)" asp-action="Index" asp-route-tab="cho-duyet">Chờ duyệt</a></li>
+    <li class="nav-item"><a class="nav-link @(tab == "phu-luc" ? "active" : "")" aria-current="@(tab == "phu-luc" ? "page" : null)" asp-action="Index" asp-route-tab="phu-luc">Phụ lục hợp đồng</a></li>
+</ul>
+
+@if (tab == "phu-luc")
+{
+    <form method="get" class="d-flex flex-wrap gap-2 mb-3" asp-action="Index">
+        <input type="hidden" name="tab" value="phu-luc" />
+        <select name="trangThai" class="form-select" style="max-width:240px" aria-label="Lọc theo trạng thái phụ lục" onchange="this.form.submit()">
+            <option value="">Tất cả trạng thái</option>
+            @foreach (var t in cacTrangThai)
+            {
+                <option value="@t" selected="@(ViewBag.TrangThai as string == t)">@NhanHienThi.Ma(t)</option>
+            }
+        </select>
+    </form>
+}
+
 <div class="panel table-responsive">
-    <table class="table">
-        <thead><tr><th>Phụ lục</th><th>Hợp đồng</th><th>Ngày trả mới</th><th>Chi phí phát sinh</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
+    <table class="table align-middle">
+        <thead>
+            <tr>
+                <th>Phụ lục</th><th>Hợp đồng</th>
+                @if (tab == "phu-luc") { <th>Khách hàng</th><th>Ngày lập</th> }
+                <th>Hạn trả mới</th><th>Phí gia hạn</th><th>Trạng thái</th><th>Thao tác</th>
+            </tr>
+        </thead>
         <tbody>
             @if (!Model.Any())
             {
-                <tr><td colspan="6" class="text-center text-muted py-4">Không có yêu cầu gia hạn nào đang chờ duyệt.</td></tr>
+                <tr><td colspan="@(tab == "phu-luc" ? 8 : 6)" class="text-center text-muted py-4">@(tab == "phu-luc" ? "Chưa có phụ lục hợp đồng nào." : "Không có yêu cầu gia hạn nào đang chờ duyệt.")</td></tr>
             }
             @foreach (var x in Model)
             {
-                <tr><td>@x.MaPhuLuc</td><td>@x.MaHopDong</td><td>@x.ThoiHanTraMoi.ToString("dd/MM/yyyy HH:mm")</td><td>@x.ChiPhiPhatSinh.ToString("N0") đ</td><td>@NhanHienThi.Ma(x.TrangThai)</td><td><a class="btn btn-primary btn-sm" asp-action="Details" asp-route-id="@x.MaPhuLuc">Xem / Duyệt</a></td></tr>
+                var han = x.TrangThai == "CHO_KY" ? x.HanKyUtc : x.TrangThai == "CHO_XAC_NHAN" ? x.HanXuLyUtc : null;
+                <tr>
+                    <td><strong>@x.MaPhuLuc</strong></td>
+                    <td><a asp-controller="DonThue" asp-action="Details" asp-route-id="@x.MaHopDong">@x.MaHopDong</a></td>
+                    @if (tab == "phu-luc")
+                    {
+                        <td>@(khach.TryGetValue(x.MaHopDong, out var ten) ? ten : "—")</td>
+                        <td>@(GioVn(x.NgayLap))</td>
+                    }
+                    <td>@x.ThoiHanTraMoi.ToString("dd/MM/yyyy HH:mm")</td>
+                    <td>@x.ChiPhiPhatSinh.ToString("N0") đ</td>
+                    <td>
+                        @NhanHienThi.Ma(x.TrangThai)
+                        @if (han.HasValue) { <small class="d-block text-muted">Hạn @(x.TrangThai == "CHO_KY" ? "ký" : "xử lý"): @GioVn(han)</small> }
+                    </td>
+                    <td class="text-nowrap">
+                        <a class="btn btn-sm @(x.TrangThai == "CHO_XAC_NHAN" ? "btn-primary" : "btn-outline-secondary")" asp-action="Details" asp-route-id="@x.MaPhuLuc">@(x.TrangThai == "CHO_XAC_NHAN" ? "Xem / Duyệt" : "Xem phụ lục")</a>
+                        @if (!string.IsNullOrEmpty(x.MaBamTepPdf))
+                        {
+                            <a class="btn btn-sm btn-outline-primary" asp-action="TepPdf" asp-route-id="@x.MaPhuLuc" target="_blank" rel="noopener"><i class="bi bi-file-earmark-pdf"></i> PDF</a>
+                        }
+                    </td>
+                </tr>
             }
         </tbody>
     </table>

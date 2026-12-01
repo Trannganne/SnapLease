@@ -3,7 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace RentalCamera.Controllers;
 public class AuthController:Controller {
  private readonly IHttpClientFactory _clients; public AuthController(IHttpClientFactory clients)=>_clients=clients;
- [HttpGet] public IActionResult Login(){ViewBag.Error=TempData["Error"];return View();}
+ [HttpGet] public IActionResult Login(){ViewBag.Error=TempData["Error"];ViewBag.Ok=TempData["Ok"];return View();}
  [HttpPost] [ValidateAntiForgeryToken] public async Task<IActionResult> Login(string username,string password,bool remember=false){
   if(string.IsNullOrWhiteSpace(username)||string.IsNullOrWhiteSpace(password)){ViewBag.Error="Vui lòng nhập đầy đủ tên đăng nhập và mật khẩu.";return View();}
   try{

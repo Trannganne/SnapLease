@@ -1,6 +1,5 @@
-using System.Net.Http.Headers;
+﻿using System.Net.Http.Headers;
 using Microsoft.AspNetCore.Mvc;
-using RentalCamera.Data;
 using RentalCamera.Services;
 
 namespace RentalCamera.Controllers;
@@ -9,13 +8,11 @@ namespace RentalCamera.Controllers;
 public class ThongBaoController : BaseController
 {
     private readonly IHttpClientFactory _clients;
-    private readonly RentalCameraDbContext _db;
     private readonly ILogger<ThongBaoController> _logger;
 
-    public ThongBaoController(IHttpClientFactory clients, RentalCameraDbContext db, ILogger<ThongBaoController> logger)
+    public ThongBaoController(IHttpClientFactory clients, ILogger<ThongBaoController> logger)
     {
         _clients = clients;
-        _db = db;
         _logger = logger;
     }
 
@@ -44,7 +41,7 @@ public class ThongBaoController : BaseController
         if (client == null)
             return Unauthorized();
 
-        await DongBoSuKienCuaHang(client);
+        // Thông báo do Backend tạo; web không tự ghi thông báo vào CSDL nữa
 
         try
         {
@@ -65,19 +62,49 @@ public class ThongBaoController : BaseController
         }
     }
 
-    // Lỗi khi đối chiếu sự kiện không được làm mất danh sách thông báo đã có
-    private async Task DongBoSuKienCuaHang(HttpClient client)
+    /// <summary>
+    /// Luồng sự kiện tức thời (Server-Sent Events) cho tab đang mở. Mỗi sự kiện là payload hub của Backend,
+    /// ví dụ {"loai":"TIN_NHAN","maTinNhan":"..."}; trình duyệt nhận được thì tải lại thông báo / tin nhắn.
+    /// </summary>
+    [HttpGet("SuKien")]
+    public async Task SuKien([FromServices] ThongBaoTucThoi tucThoi)
     {
         var maTaiKhoan = HttpContext.Session.GetString("AccountId");
-        if (string.IsNullOrWhiteSpace(maTaiKhoan)) return;
+        var token = HttpContext.Session.GetString("AccessToken");
+        if (string.IsNullOrWhiteSpace(maTaiKhoan) || string.IsNullOrWhiteSpace(token))
+        {
+            Response.StatusCode = 401;
+            return;
+        }
+
+        Response.Headers.ContentType = "text/event-stream";
+        Response.Headers.CacheControl = "no-cache";
+        Response.Headers["X-Accel-Buffering"] = "no";
+        var ct = HttpContext.RequestAborted;
+        var (reader, huy) = await tucThoi.DangKyAsync(maTaiKhoan, token, ct);
         try
         {
-            await ThongBaoNhanVien.DongBoAsync(_db, client, maTaiKhoan, IsAdmin ? null : MaCuaHangNhanVien, HttpContext.RequestAborted);
+            await Response.WriteAsync("event: ready\ndata: {}\n\n", ct);
+            await Response.Body.FlushAsync(ct);
+            while (!ct.IsCancellationRequested)
+            {
+                // Chờ sự kiện; cứ 25 giây gửi dòng giữ kết nối để proxy (ngrok, Funnel) không cắt
+                using var cho = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                cho.CancelAfter(TimeSpan.FromSeconds(25));
+                string? json = null;
+                try
+                {
+                    if (await reader.WaitToReadAsync(cho.Token)) reader.TryRead(out json);
+                    else break;
+                }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
+
+                await Response.WriteAsync(json == null ? ": giu-ket-noi\n\n" : $"data: {json}\n\n", ct);
+                await Response.Body.FlushAsync(ct);
+            }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            _logger.LogError(ex, "Không đối chiếu được sự kiện cửa hàng.");
-        }
+        catch (OperationCanceledException) { }
+        finally { await huy(); }
     }
 
     [HttpPut("DanhDauDaDoc/{id}")]

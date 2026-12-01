@@ -1,0 +1,9 @@
+@model int
+@* Tag đỏ: số lần khách không đến nhận máy và mức xử lý. Model = số lần. *@
+@if (Model > 0)
+{
+    var (nhan, css) = RentalCamera.Services.KhachKhongDen.Muc(Model);
+    <span class="tag-khong-den @css" title="Khách không đến nhận máy @Model lần – @nhan">
+        <i class="bi bi-person-x" aria-hidden="true"></i> Không đến @Model lần · @nhan
+    </span>
+}

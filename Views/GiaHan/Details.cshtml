@@ -1,11 +1,113 @@
 @model RentalCamera.Models.PhuLuc
 @using RentalCamera.Models
-@{ViewData["Title"]="Duyệt gia hạn";var h=(HopDong)ViewBag.HopDong;var devices=(List<ThietBi>)ViewBag.Devices;var conflicts=(List<string>)ViewBag.Conflicts;}
-<div class="page-head"><h1>Duyệt gia hạn @Model.MaPhuLuc</h1><a asp-action="Index" class="btn btn-outline-secondary">Quay lại</a></div>
-<div class="panel p-4"><p><b>Hợp đồng:</b> @Model.MaHopDong</p><p><b>Ngày trả hiện tại:</b> @h.ThoiGianTraDuKien.ToString("dd/MM/yyyy HH:mm")</p><p><b>Ngày trả đề xuất:</b> @Model.ThoiHanTraMoi.ToString("dd/MM/yyyy HH:mm")</p><p><b>Lý do:</b> @Model.LyDoGiaHan</p><p><b>Chi phí:</b> @Model.ChiPhiPhatSinh.ToString("N0") đ</p><p><b>Trạng thái:</b> @NhanHienThi.Ma(Model.TrangThai)</p><h4>Thông tin thiết bị và bảo trì</h4>
-<table class="table"><thead><tr><th>Mã thiết bị</th><th>Tình trạng</th><th>Trạng thái</th></tr></thead><tbody>@foreach(var d in devices){<tr><td>@d.MaThietBi</td><td>@NhanHienThi.Ma(d.TinhTrang)</td><td>@NhanHienThi.Ma(d.TrangThai)</td></tr>}</tbody></table>
-@if(conflicts.Count>0){<div class="alert alert-danger">Trùng lịch với hợp đồng: @string.Join(", ",conflicts)</div>}
-@if(devices.Any(d=>d.TrangThai=="BAO_TRI")){<div class="alert alert-warning">Có thiết bị đang bảo trì. Không thể duyệt cho đến khi lịch bảo trì được xử lý.</div>}
-<div class="alert alert-info">Hệ thống sẽ kiểm tra lịch, tình trạng thiết bị và điều kiện gia hạn khi xử lý. Sau khi duyệt, khách hàng phải ký phụ lục.</div>
-@if(Model.TrangThai=="CHO_XAC_NHAN"){<form asp-action="Review" method="post">@Html.AntiForgeryToken()<input type="hidden" name="id" value="@Model.MaPhuLuc"/><label class="form-label" for="review-reason">Lý do từ chối (bắt buộc khi từ chối)</label><select id="review-reason" name="reason" class="form-select"><option value="">-- Chọn lý do --</option><option>Thiết bị đã có lịch thuê khác trong thời gian gia hạn</option><option>Thiết bị đến hạn bảo trì</option><option>Thời gian gia hạn vượt quá mức cho phép</option><option>Khách hàng còn khoản phí chưa thanh toán</option><option>Thông tin yêu cầu gia hạn chưa hợp lệ</option></select><div class="mt-3"><button class="btn btn-success" name="decision" value="DUYET">Duyệt gia hạn</button> <button class="btn btn-danger" name="decision" value="TU_CHOI" onclick="var s=document.getElementById('review-reason'); if(!s.value){alert('Vui lòng chọn lý do từ chối.'); s.focus(); return false;} return true;">Từ chối</button></div></form>}
+@{
+    ViewData["Title"] = "Phụ lục gia hạn";
+    var h = (HopDong)ViewBag.HopDong;
+    var devices = (List<ThietBi>)ViewBag.Devices;
+    var conflicts = (List<string>)ViewBag.Conflicts;
+    var noiDung = ViewBag.NoiDung as RentalCamera.Controllers.NoiDungPhuLuc;
+    var lichSu = ViewBag.LichSu as List<PhuLuc> ?? new();
+    string? GioVn(DateTime? utc) => utc.HasValue ? DateTime.SpecifyKind(utc.Value, DateTimeKind.Utc).ToLocalTime().ToString("dd/MM/yyyy HH:mm") : null;
+    var hieuLucTu = Model.HieuLucTu ?? h.ThoiGianTraDuKien;
+}
+<div class="page-head">
+    <h1>@(Model.TrangThai == "CHO_XAC_NHAN" ? "Duyệt gia hạn" : "Phụ lục gia hạn") @Model.MaPhuLuc</h1>
+    <div class="d-flex gap-2">
+        <a asp-controller="DonThue" asp-action="Details" asp-route-id="@Model.MaHopDong" class="btn btn-outline-secondary">Xem hợp đồng</a>
+        <a asp-action="Index" asp-route-tab="@(Model.TrangThai == "CHO_XAC_NHAN" ? "cho-duyet" : "phu-luc")" class="btn btn-outline-secondary">Quay lại</a>
+    </div>
+</div>
+
+<div class="row g-3">
+    <div class="col-lg-7">
+        <!-- PHỤ LỤC HỢP ĐỒNG: nội dung Backend chốt khi khách gửi yêu cầu -->
+        <section class="panel p-4 h-100" aria-labelledby="phu-luc-tieu-de">
+            <div class="text-center mb-3">
+                <div class="small text-muted text-uppercase" style="letter-spacing:.06em">Phụ lục hợp đồng thuê thiết bị</div>
+                <h2 id="phu-luc-tieu-de" class="h4 mb-1">Phụ lục gia hạn số @Model.MaPhuLuc</h2>
+                <div class="small text-muted">Kèm theo hợp đồng @Model.MaHopDong · Lập lúc @GioVn(Model.NgayLap)</div>
+            </div>
+
+            <table class="table table-sm mb-3">
+                <tbody>
+                    <tr><th style="width:42%">Bên thuê</th><td>@(h.KhachThue?.HoTen ?? h.MaKhachThue)</td></tr>
+                    <tr><th>Hạn trả theo hợp đồng</th><td>@hieuLucTu.ToString("dd/MM/yyyy HH:mm")</td></tr>
+                    <tr><th>Hạn trả mới</th><td><strong>@Model.ThoiHanTraMoi.ToString("dd/MM/yyyy HH:mm")</strong>@(noiDung?.SoNgay is int n ? $" (thêm {n} ngày)" : "")</td></tr>
+                    <tr><th>Phí gia hạn</th><td>@Model.ChiPhiPhatSinh.ToString("N0") đ</td></tr>
+                    @if (Model.TienCocBoSung > 0)
+                    {
+                        <tr><th>Tiền cọc bổ sung</th><td>@Model.TienCocBoSung.ToString("N0") đ</td></tr>
+                    }
+                    <tr><th>Thanh toán</th><td>@(noiDung?.ThanhToan ?? "Quyết toán khi trả máy")</td></tr>
+                    <tr><th>Lý do gia hạn</th><td>@(string.IsNullOrWhiteSpace(Model.LyDoGiaHan) ? "—" : Model.LyDoGiaHan)</td></tr>
+                    <tr><th>Thiết bị áp dụng</th><td>@string.Join(", ", devices.Select(d => string.IsNullOrWhiteSpace(d.SoSerial) ? d.MaThietBi : $"{d.DongMay?.TenDongMay ?? d.MaThietBi} ({d.SoSerial})"))</td></tr>
+                </tbody>
+            </table>
+
+            @if (noiDung?.DieuKhoan.Count > 0)
+            {
+                <h3 class="h6">Điều khoản phụ lục</h3>
+                <ol class="small ps-3 mb-3">
+                    @foreach (var dk in noiDung.DieuKhoan) { <li class="mb-1">@dk</li> }
+                </ol>
+            }
+            else
+            {
+                <p class="small text-muted">Phụ lục theo quy trình cũ, không có nội dung điều khoản lưu kèm.</p>
+            }
+
+            <h3 class="h6">Xác nhận</h3>
+            <ul class="list-unstyled small mb-3">
+                <li>Trạng thái: <strong>@NhanHienThi.Ma(Model.TrangThai)</strong></li>
+                @if (Model.DuyetLucUtc.HasValue) { <li>Cửa hàng duyệt lúc @GioVn(Model.DuyetLucUtc)</li> }
+                @if (Model.KyLucUtc.HasValue) { <li>Khách ký lúc @GioVn(Model.KyLucUtc)</li> }
+                @if (Model.TrangThai == "CHO_XAC_NHAN" && Model.HanXuLyUtc.HasValue) { <li>Hạn cửa hàng xử lý: @GioVn(Model.HanXuLyUtc)</li> }
+                @if (Model.TrangThai == "CHO_KY" && Model.HanKyUtc.HasValue) { <li>Hạn khách ký: @GioVn(Model.HanKyUtc)</li> }
+                @if (!string.IsNullOrWhiteSpace(Model.GhiChu)) { <li>Ghi chú: @Model.GhiChu</li> }
+                @if (!string.IsNullOrWhiteSpace(Model.MaBamNoiDung)) { <li class="text-muted text-break">Mã băm nội dung: <code>@Model.MaBamNoiDung</code></li> }
+            </ul>
+
+            <div class="d-flex flex-wrap gap-2">
+                @if (!string.IsNullOrEmpty(Model.MaBamTepPdf))
+                {
+                    <a class="btn btn-outline-primary" asp-action="TepPdf" asp-route-id="@Model.MaPhuLuc" target="_blank" rel="noopener"><i class="bi bi-file-earmark-pdf"></i> Mở PDF từ app khách hàng</a>
+                }
+                <a class="btn btn-outline-secondary" asp-action="XemPhuLuc" asp-route-id="@Model.MaPhuLuc" target="_blank" rel="noopener"><i class="bi bi-file-earmark-text"></i> Xem phụ lục theo mẫu</a>
+            </div>
+            @if (string.IsNullOrEmpty(Model.MaBamTepPdf))
+            {
+                <p class="small text-muted mt-2 mb-0">Chưa có PDF từ app: app khách hàng chỉ tải tệp lên khi khách bắt đầu ký phụ lục (trạng thái Chờ ký). Trong lúc chờ, xem bản theo mẫu của app.</p>
+            }
+        </section>
+    </div>
+
+    <div class="col-lg-5">
+        <section class="panel p-4 mb-3">
+            <h2 class="h6">Thiết bị và bảo trì</h2>
+            <table class="table table-sm"><thead><tr><th>Mã thiết bị</th><th>Tình trạng</th><th>Trạng thái</th></tr></thead>
+                <tbody>@foreach (var d in devices) { <tr><td>@d.MaThietBi</td><td>@NhanHienThi.Ma(d.TinhTrang)</td><td>@NhanHienThi.Ma(d.TrangThai)</td></tr> }</tbody>
+            </table>
+            @if (conflicts.Count > 0) { <div class="alert alert-danger">Trùng lịch với hợp đồng: @string.Join(", ", conflicts)</div> }
+            @if (devices.Any(d => d.TrangThai == "BAO_TRI")) { <div class="alert alert-warning">Có thiết bị đang bảo trì. Không thể duyệt cho đến khi lịch bảo trì được xử lý.</div> }
+
+            @if (Model.TrangThai == "CHO_XAC_NHAN")
+            {
+                <div class="alert alert-info small">Hệ thống sẽ kiểm tra lịch, tình trạng thiết bị và điều kiện gia hạn khi xử lý. Sau khi duyệt, khách hàng phải ký phụ lục.</div>
+                <form asp-action="Review" method="post">@Html.AntiForgeryToken()<input type="hidden" name="id" value="@Model.MaPhuLuc" /><label class="form-label" for="review-reason">Lý do từ chối (bắt buộc khi từ chối)</label><select id="review-reason" name="reason" class="form-select"><option value="">-- Chọn lý do --</option><option>Thiết bị đã có lịch thuê khác trong thời gian gia hạn</option><option>Thiết bị đến hạn bảo trì</option><option>Thời gian gia hạn vượt quá mức cho phép</option><option>Khách hàng còn khoản phí chưa thanh toán</option><option>Thông tin yêu cầu gia hạn chưa hợp lệ</option></select><div class="mt-3"><button class="btn btn-success" name="decision" value="DUYET">Duyệt gia hạn</button> <button class="btn btn-danger" name="decision" value="TU_CHOI" onclick="var s=document.getElementById('review-reason'); if(!s.value){alert('Vui lòng chọn lý do từ chối.'); s.focus(); return false;} return true;">Từ chối</button></div></form>
+            }
+        </section>
+
+        @if (lichSu.Count > 0)
+        {
+            <section class="panel p-4">
+                <h2 class="h6">Phụ lục khác của hợp đồng này</h2>
+                <ul class="list-unstyled small mb-0">
+                    @foreach (var p in lichSu)
+                    {
+                        <li class="mb-2"><a asp-action="Details" asp-route-id="@p.MaPhuLuc">@p.MaPhuLuc</a> · hạn trả mới @p.ThoiHanTraMoi.ToString("dd/MM/yyyy HH:mm") · @NhanHienThi.Ma(p.TrangThai)</li>
+                    }
+                </ul>
+            </section>
+        }
+    </div>
 </div>

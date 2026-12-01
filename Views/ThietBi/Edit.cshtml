@@ -198,24 +198,13 @@
 
                             <label class="form-label" for="deviceBranch">
                                 Chi nhánh đang lưu thiết bị
-                                <span class="text-danger">*</span>
                             </label>
 
-                            <select class="form-select"
-                                    name="maCuaHang"
-                                    id="deviceBranch"
-                                    disabled="@(!isAdmin)"
-                                    required>
-
-                                @foreach (var branch in branches)
-                                {
-                                    <option value="@branch.MaCuaHang"
-                                            selected="@(branch.MaCuaHang == Model.MaCuaHang)">
-                                        @branch.TenCuaHang (@branch.MaCuaHang)
-                                    </option>
-                                }
-
-                            </select>
+                            @* Backend không có chức năng chuyển thiết bị sang chi nhánh khác nên chỉ hiển thị *@
+                            <input class="form-control"
+                                   id="deviceBranch"
+                                   value="@(branches.FirstOrDefault(b => b.MaCuaHang == Model.MaCuaHang)?.TenCuaHang ?? Model.CuaHang?.TenCuaHang ?? Model.MaCuaHang) (@Model.MaCuaHang)"
+                                   readonly />
 
                         </div>
 

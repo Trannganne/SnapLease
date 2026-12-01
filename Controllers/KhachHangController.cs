@@ -1,101 +1,221 @@
-using System.Net;
-using System.Net.Http.Headers;
-using System.Net.Http.Json;
-using System.Text.Json;
+﻿using System.Net;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
-using RentalCamera.Data;
 using RentalCamera.Models;
+using RentalCamera.Services;
 
 namespace RentalCamera.Controllers;
 
+/// <summary>
+/// Khách hàng: mọi dữ liệu đọc và ghi qua API (/api/khach-hang, /api/giay-to, /api/tai-khoan).
+/// Backend tự giới hạn nhân viên trong khách đã có hợp đồng tại chi nhánh mình.
+/// </summary>
 public class KhachHangController : BaseController
 {
     private const string TienToAnhGiayTo = "/api/giay-to/anh/";
 
-    private readonly RentalCameraDbContext _db;
-    private readonly IHttpClientFactory _clients;
-
-    public KhachHangController(RentalCameraDbContext db, IHttpClientFactory clients)
+    private sealed class GiayToChoDuyetApi
     {
-        _db = db;
-        _clients = clients;
+        public string MaGiayTo { get; set; } = "";
+        public string MaKhachThue { get; set; } = "";
+        public string? HoTen { get; set; }
     }
 
-    /// <summary>
-    /// Khách "thuộc" chi nhánh = khách đã có hợp đồng tại chi nhánh đó
-    /// hoặc đang có giỏ/giữ chỗ thiết bị của chi nhánh đó.
-    /// </summary>
-    private IQueryable<KhachThue> KhachTrongPhamVi()
+    public async Task<IActionResult> Index(string? q, bool choDuyet = false, bool khongDen = false, int trang = 1)
     {
-        var query = _db.KhachThue.AsNoTracking();
-        if (IsAdmin) return query;
+        try
+        {
+            var choDuyetDs = await Api.GetAsync<List<GiayToChoDuyetApi>>("api/giay-to/cho-xac-minh");
+            var khachChoDuyet = choDuyetDs.Select(x => x.MaKhachThue).Distinct().ToList();
+            ViewBag.SoKhachChoDuyet = khachChoDuyet.Count;
+            ViewBag.ChoDuyet = choDuyet;
+            ViewBag.KhongDen = khongDen;
+            // Số lần không đến theo khách: cộng từ danh sách hợp đồng (Backend trả số lần theo từng hợp đồng)
+            var soLanKhongDen = await DemKhongDenTheoKhachAsync();
+            ViewBag.SoLanKhongDen = soLanKhongDen;
+            ViewBag.SoKhachKhongDen = soLanKhongDen.Count;
 
-        var store = MaCuaHangNhanVien;
-        return query.Where(k =>
-            _db.HopDong.Any(h => h.MaKhachThue == k.MaKhachThue && h.MaCuaHang == store) ||
-            _db.GioHang.Any(g => g.MaKhachThue == k.MaKhachThue &&
-                _db.ChiTietGioHang.Any(c => c.MaGioHang == g.MaGioHang && c.MaCuaHang == store)));
+            List<KhachThue> danhSach;
+            if (choDuyet)
+            {
+                // Khách có giấy tờ chờ duyệt: lấy hồ sơ từng khách (thường ít người)
+                danhSach = new();
+                foreach (var g in choDuyetDs.GroupBy(x => x.MaKhachThue))
+                {
+                    var ct = await Api.TimAsync<ApiDto.ChiTietKhachHangApi>($"api/khach-hang/{Uri.EscapeDataString(g.Key)}")
+                        .ContinueWith(t => t.IsCompletedSuccessfully ? t.Result : null);
+                    danhSach.Add(ct?.HoSo ?? new KhachThue { MaKhachThue = g.Key, HoTen = g.First().HoTen });
+                }
+                if (!string.IsNullOrWhiteSpace(q))
+                    danhSach = danhSach.Where(k => (k.HoTen ?? "").Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                        k.SoDienThoai.Contains(q) || (k.Email ?? "").Contains(q, StringComparison.OrdinalIgnoreCase)).ToList();
+                TaoPhanTrang(1, danhSach.Count, Math.Max(1, danhSach.Count));
+            }
+            else if (khongDen)
+            {
+                // Khách từng không đến nhận máy, người nhiều lần nhất lên đầu
+                danhSach = new();
+                foreach (var (ma, _) in soLanKhongDen.OrderByDescending(x => x.Value))
+                {
+                    var ct = await Api.TimAsync<ApiDto.ChiTietKhachHangApi>($"api/khach-hang/{Uri.EscapeDataString(ma)}")
+                        .ContinueWith(t => t.IsCompletedSuccessfully ? t.Result : null);
+                    if (ct != null) danhSach.Add(ct.HoSo);
+                }
+                if (!string.IsNullOrWhiteSpace(q))
+                    danhSach = danhSach.Where(k => (k.HoTen ?? "").Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                        k.SoDienThoai.Contains(q) || (k.Email ?? "").Contains(q, StringComparison.OrdinalIgnoreCase)).ToList();
+                TaoPhanTrang(1, danhSach.Count, Math.Max(1, danhSach.Count));
+            }
+            else
+            {
+                var url = $"api/khach-hang?kichThuocTrang=20&trang={Math.Max(1, trang)}";
+                if (!string.IsNullOrWhiteSpace(q)) url += "&tuKhoa=" + Uri.EscapeDataString(q.Trim());
+                var page = await Api.GetAsync<BackendApi.TrangDuLieu<ApiDto.KhachHangDongApi>>(url);
+                TaoPhanTrang(page.Trang, page.TongSo);
+                danhSach = page.DuLieu.Select(x => x.ToEntity()).ToList();
+            }
+
+            ViewBag.KhachChoDuyet = khachChoDuyet;
+            return View(danhSach);
+        }
+        catch (ApiException ex) { return LoiApi(ex); }
     }
 
-    public async Task<IActionResult> Index(string? q, bool choDuyet = false, int trang = 1)
+    private sealed class HopDongKhongDenApi
     {
-        var query = KhachTrongPhamVi();
-        if (!string.IsNullOrWhiteSpace(q))
-            query = query.Where(k => (k.HoTen != null && k.HoTen.Contains(q)) || k.SoDienThoai.Contains(q) ||
-                (k.Email != null && k.Email.Contains(q)));
+        public string MaKhachThue { get; set; } = "";
+        public int SoLanKhongDen { get; set; }
+    }
 
-        var coGiayToChoDuyet = _db.GiayToTuyThan.AsNoTracking().Where(g => g.TrangThaiXacMinh == "CHO_XAC_MINH");
-        if (choDuyet) query = query.Where(k => coGiayToChoDuyet.Any(g => g.MaKhachThue == k.MaKhachThue));
+    /// <summary>Số lần không đến của từng khách trong phạm vi người xem (Admin mọi chi nhánh).</summary>
+    private async Task<Dictionary<string, int>> DemKhongDenTheoKhachAsync()
+    {
+        var rows = new List<HopDongKhongDenApi>();
+        for (var trang = 1; trang <= 50; trang++)
+        {
+            var page = await Api.GetAsync<BackendApi.TrangDuLieu<HopDongKhongDenApi>>($"api/admin/hop-dong?trang={trang}&kichThuocTrang=100");
+            rows.AddRange(page.DuLieu);
+            if (rows.Count >= page.TongSo || page.DuLieu.Count == 0) break;
+        }
+        return rows.Where(x => x.SoLanKhongDen > 0).GroupBy(x => x.MaKhachThue)
+            .ToDictionary(g => g.Key, g => g.Sum(x => x.SoLanKhongDen));
+    }
 
-        var phanTrang = TaoPhanTrang(trang, await query.CountAsync());
-        var danhSach = await query.OrderBy(k => k.HoTen).ThenBy(k => k.MaKhachThue)
-            .Skip(phanTrang.BoQua).Take(phanTrang.KichThuoc).ToListAsync();
+    public sealed record LanKhongDen(string MaHopDong, string MaCuaHang, DateTime GioHen, decimal TienCocBiGiu, decimal TienThueHoan);
 
-        var maKhach = danhSach.Select(k => k.MaKhachThue).ToList();
-        ViewBag.KhachChoDuyet = await coGiayToChoDuyet.Where(g => maKhach.Contains(g.MaKhachThue))
-            .Select(g => g.MaKhachThue).Distinct().ToListAsync();
-        ViewBag.ChoDuyet = choDuyet;
-        ViewBag.SoKhachChoDuyet = await KhachTrongPhamVi()
-            .CountAsync(k => coGiayToChoDuyet.Any(g => g.MaKhachThue == k.MaKhachThue));
-        return View(danhSach);
+    private async Task<List<HopDong>> DocHopDongAsync(string id)
+    {
+        var ketQua = new List<HopDong>();
+        for (var trang = 1; trang <= 20; trang++)
+        {
+            var page = await Api.GetAsync<BackendApi.TrangDuLieu<ApiDto.HopDongTomTatApi>>(
+                $"api/khach-hang/{Uri.EscapeDataString(id)}/hop-dong?kichThuocTrang=100&trang={trang}");
+            ketQua.AddRange(page.DuLieu.Select(x => x.ToEntity(id)));
+            if (ketQua.Count >= page.TongSo || page.DuLieu.Count == 0) break;
+        }
+        return ketQua;
+    }
+
+    /// <summary>Các lần không đến (tính lỗi cho khách) trong số hợp đồng đã hủy, đọc hồ sơ hủy qua API.</summary>
+    private async Task<List<LanKhongDen>> DocKhongDenAsync(IEnumerable<HopDong> hopDong)
+    {
+        var ketQua = new List<LanKhongDen>();
+        foreach (var h in hopDong.Where(x => x.TrangThai == "DA_HUY"))
+        {
+            try
+            {
+                var huy = await Api.GetAsync<ApiDto.HuyTruocBanGiaoApi>($"api/hop-dong/{Uri.EscapeDataString(h.MaHopDong)}/huy-truoc-ban-giao");
+                var d = huy.DoiSoatHuy;
+                if (d is { LoaiHuy: "KHONG_DEN", CanCuNgoaiLeHuy: null })
+                    ketQua.Add(new LanKhongDen(h.MaHopDong, h.MaCuaHang, h.ThoiGianBanGiao, d.TienKhauTruHuy, d.TienThuePhaiHoanKhiHuy));
+            }
+            catch (ApiException) { /* hồ sơ hủy chưa đọc được thì bỏ qua hợp đồng đó */ }
+        }
+        return ketQua.OrderByDescending(x => x.GioHen).ToList();
     }
 
     public async Task<IActionResult> Details(string id)
     {
-        var customer = await KhachTrongPhamVi().FirstOrDefaultAsync(x => x.MaKhachThue == id);
-        if (customer == null)
-            return IsAdmin ? NotFound() : KhongCoQuyen("Khách hàng này không thuộc chi nhánh của bạn.");
+        try
+        {
+            var ct = await Api.TimAsync<ApiDto.ChiTietKhachHangApi>($"api/khach-hang/{Uri.EscapeDataString(id)}");
+            if (ct == null) return NotFound();
+            var customer = ct.HoSo;
 
-        var contracts = _db.HopDong.AsNoTracking().Where(x => x.MaKhachThue == id);
-        // Nhân viên chỉ thấy các hợp đồng của khách tại chi nhánh mình
-        if (!IsAdmin) contracts = contracts.Where(x => x.MaCuaHang == MaCuaHangNhanVien);
+            var contracts = (await DocHopDongAsync(id)).OrderByDescending(x => x.NgayKy).ToList();
+            ViewBag.Contracts = contracts;
+            ViewBag.GiayTo = ct.GiayTo.OrderByDescending(x => x.TrangThaiXacMinh == "CHO_XAC_MINH")
+                .ThenByDescending(x => x.NgayTaiLen).ToList();
+            ViewBag.TrangThaiTaiKhoan = ct.TaiKhoan.TrangThai;
+            // Lịch sử khóa/mở chỉ Admin xem được (API yêu cầu quyền Admin)
+            var lichSuKhoa = IsAdmin ? await DocLichSuKhoa(ct.TaiKhoan.MaTaiKhoan) : null;
+            ViewBag.LichSuKhoa = lichSuKhoa;
 
-        ViewBag.Contracts = await contracts.OrderByDescending(x => x.NgayKy).ToListAsync();
-        ViewBag.GiayTo = await _db.GiayToTuyThan.AsNoTracking().Where(x => x.MaKhachThue == id)
-            .OrderByDescending(x => x.TrangThaiXacMinh == "CHO_XAC_MINH").ThenByDescending(x => x.NgayTaiLen).ToListAsync();
-        ViewBag.TrangThaiTaiKhoan = await _db.TaiKhoan.AsNoTracking().Where(x => x.MaTaiKhoan == customer.MaTaiKhoan)
-            .Select(x => x.TrangThai).FirstOrDefaultAsync();
-        // Lịch sử khóa/mở chỉ Admin xem được (API yêu cầu quyền Admin)
-        ViewBag.LichSuKhoa = IsAdmin ? await DocLichSuKhoa(customer.MaTaiKhoan) : null;
-        return View(customer);
+            // Nhân viên chỉ thấy hợp đồng tại chi nhánh mình nên số lần không đến chỉ tính trong phạm vi đó
+            var khongDen = await DocKhongDenAsync(contracts);
+            ViewBag.KhongDen = khongDen;
+            ViewBag.HopDongKhongDen = khongDen.Select(x => x.MaHopDong).ToHashSet();
+            // Hạn tạm khóa đọc từ lý do khóa trong lịch sử trạng thái tài khoản (Backend)
+            ViewBag.TamKhoa = KhachKhongDen.TuLichSu(id, lichSuKhoa?.Select(x => (x.TrangThaiMoi, x.LyDo, x.NguoiThaoTac, x.ThoiGian)));
+            return View(customer);
+        }
+        catch (ApiException ex) when (ex.Status == HttpStatusCode.Forbidden)
+        {
+            return KhongCoQuyen("Khách hàng này không thuộc chi nhánh của bạn.");
+        }
+        catch (ApiException ex) { return LoiApi(ex); }
     }
 
     public sealed record LichSuKhoaTaiKhoan(string TrangThaiCu, string TrangThaiMoi, string? LyDo, string NguoiThaoTac, DateTime ThoiGian);
 
     private async Task<List<LichSuKhoaTaiKhoan>?> DocLichSuKhoa(string maTaiKhoan)
     {
+        try { return await Api.GetAsync<List<LichSuKhoaTaiKhoan>>($"api/tai-khoan/{Uri.EscapeDataString(maTaiKhoan)}/lich-su-trang-thai"); }
+        catch (ApiException) { return null; }
+    }
+
+    /// <summary>
+    /// Tạm khóa khách vì không đến nhận máy nhiều lần. Backend chỉ có khóa cả tài khoản (không có hạn),
+    /// nên web khóa qua API rồi lưu hạn để Admin xem xét mở lại khi hết hạn.
+    /// </summary>
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> TamKhoaKhongDen(string id, int soNgay)
+    {
+        if (!IsAdmin) return KhongCoQuyen("Chỉ quản trị viên được tạm khóa khách hàng.");
+        var quayLai = Redirect(Url.Action(nameof(Details), new { id }) + "#khong-den");
+        if (!KhachKhongDen.SoNgayKhoa.Contains(soNgay))
+        {
+            TempData["Error"] = "Số ngày tạm khóa không hợp lệ.";
+            return quayLai;
+        }
+
+        ApiDto.ChiTietKhachHangApi? ct;
+        int soLan;
         try
         {
-            using var client = TaoClient();
-            using var response = await client.GetAsync($"api/tai-khoan/{Uri.EscapeDataString(maTaiKhoan)}/lich-su-trang-thai");
-            if (!response.IsSuccessStatusCode) return null;
-            return await response.Content.ReadFromJsonAsync<List<LichSuKhoaTaiKhoan>>();
+            ct = await Api.TimAsync<ApiDto.ChiTietKhachHangApi>($"api/khach-hang/{Uri.EscapeDataString(id)}");
+            if (ct == null) return NotFound();
+            soLan = (await DocKhongDenAsync(await DocHopDongAsync(id))).Count;
         }
-        catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException or TaskCanceledException)
+        catch (ApiException ex) { return LoiApi(ex); }
+
+        if (soLan < KhachKhongDen.NguongRuiRoCao)
         {
-            return null;
+            TempData["Error"] = $"Khách mới không đến {soLan} lần, chưa đến mức cần tạm khóa.";
+            return quayLai;
         }
+
+        var khoaDen = DateTime.Now.Date.AddDays(soNgay);
+        var lyDo = $"Không đến nhận máy {soLan} lần. Tạm khóa {soNgay} ngày, xem xét mở lại từ {khoaDen:dd/MM/yyyy}.";
+        var (ok, loi, _) = await Api.GuiAsync(HttpMethod.Put,
+            $"api/tai-khoan/{Uri.EscapeDataString(ct.TaiKhoan.MaTaiKhoan)}/trang-thai", new { TrangThai = "TAM_KHOA", LyDo = lyDo });
+        if (!ok)
+        {
+            TempData["Error"] = loi;
+            return quayLai;
+        }
+
+        TempData["Ok"] = $"Đã tạm khóa khách đến {khoaDen:dd/MM/yyyy}. Khách không đăng nhập và đặt thuê được cho đến khi Admin mở lại.";
+        return quayLai;
     }
 
     /// <summary>Khóa / mở tài khoản khách qua API PUT /api/tai-khoan/{id}/trang-thai (chỉ Admin).</summary>
@@ -103,8 +223,6 @@ public class KhachHangController : BaseController
     public async Task<IActionResult> DoiTrangThaiTaiKhoan(string id, string trangThai, string? lyDo)
     {
         if (!IsAdmin) return KhongCoQuyen("Chỉ quản trị viên được khóa hoặc mở tài khoản khách hàng.");
-        var customer = await _db.KhachThue.AsNoTracking().FirstOrDefaultAsync(x => x.MaKhachThue == id);
-        if (customer == null) return NotFound();
         var quayLai = RedirectToAction(nameof(Details), new { id });
         if (trangThai is not ("HOAT_DONG" or "TAM_KHOA"))
         {
@@ -116,35 +234,38 @@ public class KhachHangController : BaseController
             TempData["Error"] = "Vui lòng chọn lý do khóa tài khoản.";
             return quayLai;
         }
-        try
-        {
-            using var client = TaoClient();
-            using var response = await client.PutAsJsonAsync($"api/tai-khoan/{Uri.EscapeDataString(customer.MaTaiKhoan)}/trang-thai",
-                new { TrangThai = trangThai, LyDo = string.IsNullOrWhiteSpace(lyDo) ? null : lyDo.Trim() });
-            if (response.IsSuccessStatusCode)
-                TempData["Ok"] = trangThai == "TAM_KHOA"
-                    ? "Đã khóa tài khoản. Khách bị đăng xuất và không đăng nhập được cho đến khi mở lại."
-                    : "Đã mở khóa tài khoản khách hàng.";
-            else
-                TempData["Error"] = await DocLoi(response);
-        }
-        catch (HttpRequestException)
-        {
-            TempData["Error"] = "Không kết nối được hệ thống. Trạng thái tài khoản chưa thay đổi.";
-        }
+
+        ApiDto.ChiTietKhachHangApi? ct;
+        try { ct = await Api.TimAsync<ApiDto.ChiTietKhachHangApi>($"api/khach-hang/{Uri.EscapeDataString(id)}"); }
+        catch (ApiException ex) { return LoiApi(ex); }
+        if (ct == null) return NotFound();
+
+        var (ok, loi, _) = await Api.GuiAsync(HttpMethod.Put, $"api/tai-khoan/{Uri.EscapeDataString(ct.TaiKhoan.MaTaiKhoan)}/trang-thai",
+            new { TrangThai = trangThai, LyDo = string.IsNullOrWhiteSpace(lyDo) ? null : lyDo.Trim() });
+        if (ok)
+            TempData["Ok"] = trangThai == "TAM_KHOA"
+                ? "Đã khóa tài khoản. Khách bị đăng xuất và không đăng nhập được cho đến khi mở lại."
+                : "Đã mở khóa tài khoản khách hàng.";
+        else
+            TempData["Error"] = loi;
         return quayLai;
     }
 
-    /// <summary>
-    /// Ảnh CCCD lấy từ API bằng quyền của người đang đăng nhập. Admin xem mọi khách;
-    /// nhân viên chỉ xem khách thuộc chi nhánh mình. Không lưu đệm vì đây là dữ liệu nhạy cảm.
-    /// </summary>
-    [HttpGet]
-    public async Task<IActionResult> AnhGiayTo(string id, bool matSau = false)
+    /// <summary>Tìm giấy tờ trong hồ sơ khách qua API (API đã kiểm tra quyền xem khách).</summary>
+    private async Task<GiayToTuyThan?> TimGiayToAsync(string khach, string id)
     {
-        var giayTo = await _db.GiayToTuyThan.AsNoTracking().FirstOrDefaultAsync(x => x.MaGiayTo == id);
+        var ct = await Api.TimAsync<ApiDto.ChiTietKhachHangApi>($"api/khach-hang/{Uri.EscapeDataString(khach)}");
+        return ct?.GiayTo.FirstOrDefault(x => x.MaGiayTo == id);
+    }
+
+    /// <summary>Ảnh CCCD lấy từ API bằng quyền của người đang đăng nhập. Không lưu đệm vì đây là dữ liệu nhạy cảm.</summary>
+    [HttpGet]
+    public async Task<IActionResult> AnhGiayTo(string id, string khach, bool matSau = false)
+    {
+        GiayToTuyThan? giayTo;
+        try { giayTo = await TimGiayToAsync(khach, id); }
+        catch (ApiException ex) { return StatusCode((int?)ex.Status ?? 503); }
         if (giayTo == null) return NotFound();
-        if (!await KhachTrongPhamVi().AnyAsync(x => x.MaKhachThue == giayTo.MaKhachThue)) return StatusCode(403);
 
         var url = matSau ? giayTo.MatSauUrl : giayTo.MatTruocUrl;
         if (url == null || !url.StartsWith(TienToAnhGiayTo, StringComparison.Ordinal)) return NotFound();
@@ -153,7 +274,8 @@ public class KhachHangController : BaseController
 
         try
         {
-            using var client = TaoClient();
+            using var client = HttpContext.RequestServices.GetRequiredService<IHttpClientFactory>().CreateClient("RentalCameraApi");
+            client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", HttpContext.Session.GetString("AccessToken"));
             using var response = await client.GetAsync("api/giay-to/anh/" + tenTep);
             if (!response.IsSuccessStatusCode) return StatusCode((int)response.StatusCode);
             var type = response.Content.Headers.ContentType?.MediaType;
@@ -166,14 +288,9 @@ public class KhachHangController : BaseController
 
     /// <summary>Duyệt hoặc từ chối giấy tờ qua API; Backend kiểm tra lại quyền theo chi nhánh.</summary>
     [HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> XacMinhGiayTo(string id, string ketQua, string? ghiChu)
+    public async Task<IActionResult> XacMinhGiayTo(string id, string khach, string ketQua, string? ghiChu)
     {
-        var giayTo = await _db.GiayToTuyThan.AsNoTracking().FirstOrDefaultAsync(x => x.MaGiayTo == id);
-        if (giayTo == null) return NotFound();
-        if (!await KhachTrongPhamVi().AnyAsync(x => x.MaKhachThue == giayTo.MaKhachThue))
-            return KhongCoQuyen("Khách hàng này không thuộc chi nhánh của bạn.");
-
-        var quayLai = RedirectToAction(nameof(Details), new { id = giayTo.MaKhachThue });
+        var quayLai = RedirectToAction(nameof(Details), new { id = khach });
         if (ketQua is not ("HOP_LE" or "TU_CHOI"))
         {
             TempData["Error"] = "Kết quả xác minh không hợp lệ.";
@@ -187,39 +304,12 @@ public class KhachHangController : BaseController
         // Ô lý do chỉ dành cho từ chối: duyệt thì không lưu lý do đang chọn
         if (ketQua == "HOP_LE") ghiChu = null;
 
-        try
-        {
-            using var client = TaoClient();
-            using var response = await client.PutAsJsonAsync($"api/giay-to/{Uri.EscapeDataString(id)}/xac-minh",
-                new { KetQua = ketQua, GhiChu = ghiChu?.Trim() });
-            if (response.IsSuccessStatusCode)
-                TempData["Ok"] = ketQua == "HOP_LE" ? "Đã duyệt giấy tờ của khách." : "Đã từ chối giấy tờ và báo cho khách.";
-            else
-                TempData["Error"] = await DocLoi(response);
-        }
-        catch (HttpRequestException)
-        {
-            TempData["Error"] = "Không kết nối được hệ thống. Vui lòng thử lại sau.";
-        }
+        var (ok, loi, _) = await Api.GuiAsync(HttpMethod.Put, $"api/giay-to/{Uri.EscapeDataString(id)}/xac-minh",
+            new { KetQua = ketQua, GhiChu = ghiChu?.Trim() });
+        if (ok)
+            TempData["Ok"] = ketQua == "HOP_LE" ? "Đã duyệt giấy tờ của khách." : "Đã từ chối giấy tờ và báo cho khách.";
+        else
+            TempData["Error"] = loi;
         return quayLai;
-    }
-
-    private HttpClient TaoClient()
-    {
-        var client = _clients.CreateClient("RentalCameraApi");
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", HttpContext.Session.GetString("AccessToken"));
-        return client;
-    }
-
-    private static async Task<string> DocLoi(HttpResponseMessage response)
-    {
-        if (response.StatusCode == HttpStatusCode.Forbidden) return "Bạn không có quyền xử lý giấy tờ của khách này.";
-        try
-        {
-            using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-            if (json.RootElement.TryGetProperty("loi", out var loi)) return loi.GetString() ?? "Hệ thống chưa xử lý được yêu cầu.";
-        }
-        catch (JsonException) { }
-        return "Hệ thống chưa xử lý được yêu cầu. Vui lòng thử lại sau.";
     }
 }

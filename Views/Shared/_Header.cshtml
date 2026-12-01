@@ -12,6 +12,37 @@
 <header class="topbar" role="banner">
     <button type="button" id="sl-sidebar-toggle" class="sl-shell-toggle" aria-label="Thu gọn hoặc mở thanh điều hướng" aria-controls="sl-sidebar" aria-expanded="true"><i class="bi bi-list" aria-hidden="true"></i></button>
     <div class="top-actions">
+        @* Chat khách hàng (Admin và nhân viên): mở trang Tin nhắn, số trên nút là tin khách gửi chưa đọc *@
+        <div class="sl-notification-wrapper">
+            <a id="chatButton"
+               class="sl-notification-bell"
+               href="@Url.Action("Index", "TinNhan")"
+               title="Tin nhắn khách hàng"
+               aria-label="Mở tin nhắn khách hàng">
+                <i class="bi bi-chat-dots"></i>
+                <span id="chatBadge" class="sl-notification-badge" hidden>0</span>
+            </a>
+        </div>
+        <script>
+            (() => {
+                const badge = document.getElementById('chatBadge');
+                async function capNhat() {
+                    try {
+                        const res = await fetch('@Url.Action("SoChuaDoc", "TinNhan")', { headers: { 'Accept': 'application/json' } });
+                        if (!res.ok) return;
+                        const n = (await res.json()).soChuaDoc || 0;
+                        badge.textContent = n > 99 ? '99+' : n;
+                        badge.hidden = n <= 0;
+                        document.getElementById('chatButton').setAttribute('aria-label', n > 0 ? `Mở tin nhắn khách hàng, ${n} tin chưa đọc` : 'Mở tin nhắn khách hàng');
+                    } catch { }
+                }
+                window.slCapNhatChat = capNhat;
+                capNhat();
+                setInterval(capNhat, 20000);
+                window.addEventListener('focus', capNhat);
+                window.addEventListener('pageshow', e => { if (e.persisted) capNhat(); });
+            })();
+        </script>
         <div class="sl-notification-wrapper">
 
     <button type="button"

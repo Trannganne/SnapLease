@@ -147,7 +147,7 @@ else
             <tbody>
                 @if (!Model.DanhGia.Any())
                 {
-                    <tr><td colspan="6" class="text-center text-muted py-4">Chưa có đánh giá nào.</td></tr>
+                    <tr><td colspan="6" class="text-center text-muted py-4">@(ViewBag.ChuaCoApiDanhGia == true ? "Chưa xem được: Backend chưa có API danh sách đánh giá để kiểm duyệt." : "Chưa có đánh giá nào.")</td></tr>
                 }
                 @{ var phanHoi = ViewBag.PhanHoi as Dictionary<string, RentalCamera.Services.PhanHoiDanhGia> ?? new(); }
                 @foreach (var x in Model.DanhGia)

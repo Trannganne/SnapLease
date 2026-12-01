@@ -385,3 +385,11 @@ textarea:focus-visible {
     outline: 2px solid #0b5ed7;
     outline-offset: 2px;
 }
+
+/* Logo SnapLease trên thanh bên: biểu tượng trên nền trắng, chữ SNAP trắng + LEASE tím như logo gốc */
+.sidebar .brand-icon.sl-brand-logo{background:#fff!important;box-shadow:0 6px 16px rgba(0,0,0,.25)!important;padding:3px}
+.sidebar .brand-icon.sl-brand-logo img{width:100%;height:100%;object-fit:contain;display:block}
+.sidebar .sl-brand-text b{font-weight:900!important;letter-spacing:.02em!important;font-size:19px!important;line-height:1.1}
+.sidebar .sl-brand-snap{color:#fff}
+.sidebar .sl-brand-lease{color:#b9a4ff}
+.sidebar .sl-brand-text small{text-transform:uppercase;letter-spacing:.03em!important;font-size:8.5px!important;color:#c9d6ef!important;opacity:1!important;white-space:nowrap}

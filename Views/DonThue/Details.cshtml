@@ -80,18 +80,34 @@
     var canHandover = status == "CHO_BAN_GIAO";
     var canReturn = status == "DANG_THUE";
 
-    var stages = new[]
+    // Hợp đồng đã hủy: không có bàn giao, nhận trả hay quyết toán; tiền tính theo phí hủy trong hồ sơ đối soát hủy
+    var isCancelled = status == "DA_HUY";
+    var doiSoatHuy = ViewBag.DoiSoatHuy as DoiSoatHuyHopDong;
+    var loaiHuyText = doiSoatHuy?.LoaiHuy switch
     {
-        "Đặt thuê",
-        "Tiền cọc",
-        "Phân bổ máy",
-        "Bàn giao",
-        "Đang thuê",
-        "Nhận trả",
-        "Quyết toán"
+        "KHONG_DEN" => "Khách không đến",
+        "KHACH_HUY" => "Khách hủy",
+        "CUA_HANG_HUY" => "Cửa hàng hủy",
+        "HET_HAN_KY" => "Quá hạn ký",
+        _ => "Đã hủy"
     };
+    var tyLePhiHuy = (int)Math.Round((doiSoatHuy?.TyLeKhauTruHuy ?? 0) * 100);
+    var tienHoanHuy = (doiSoatHuy?.TienCocPhaiHoanKhiHuy ?? 0) + (doiSoatHuy?.TienThuePhaiHoanKhiHuy ?? 0);
 
-    var stage = status switch
+    var stages = isCancelled
+        ? new[] { "Đặt thuê", "Tiền cọc", loaiHuyText, "Đối soát hủy" }
+        : new[]
+        {
+            "Đặt thuê",
+            "Tiền cọc",
+            "Phân bổ máy",
+            "Bàn giao",
+            "Đang thuê",
+            "Nhận trả",
+            "Quyết toán"
+        };
+
+    var stage = isCancelled ? (doiSoatHuy != null ? 5 : 4) : status switch
     {
         "CHO_THANH_TOAN_COC" => 2,
         "DA_KY" => 3,
@@ -184,6 +200,23 @@
                         ? "current"
                         : "pending";
 
+            if (isCancelled && i >= 2)
+            {
+                // Bước hủy và đối soát hủy: tô đỏ, ghi thời điểm hủy và phí hủy
+                <div class="contract-step completed cancelled">
+                    <span class="contract-step-number">@(i == 2 ? "✕" : stepNumber.ToString())</span>
+                    <div class="contract-step-info">
+                        <strong>@stages[i]</strong>
+                        <small>
+                            @(i == 2
+                                ? (doiSoatHuy != null ? GiamGiaDongMay.GioVietNam(doiSoatHuy.HuyLucUtc).ToString("dd/MM HH:mm") : "Đã hủy")
+                                : doiSoatHuy != null ? $"Phí hủy {tyLePhiHuy}%" : "Chưa có hồ sơ")
+                        </small>
+                    </div>
+                </div>
+                continue;
+            }
+
             var stepDescription =
                 chuaNhanCoc
                     ? "Chưa nhận cọc"
@@ -239,6 +272,16 @@
                 <h3>
                     @(Model.KhachThue?.HoTen ?? "Chưa có thông tin")
                 </h3>
+                @if (ViewBag.LaKhongDen == true)
+                {
+                    <span class="tag-khong-den rui-ro"><i class="bi bi-person-x"></i> Hợp đồng hủy vì khách không đến</span>
+                }
+                @if ((ViewBag.SoLanKhongDen as int? ?? 0) > 0)
+                {
+                    <a asp-controller="KhachHang" asp-action="Details" asp-route-id="@Model.MaKhachThue" asp-fragment="khong-den" class="text-decoration-none">
+                        <partial name="_TagKhongDen" model="(int)ViewBag.SoLanKhongDen" />
+                    </a>
+                }
 
                 <p>
                     <i class="bi bi-telephone"></i>
@@ -705,6 +748,28 @@
 
                     </div>
 
+                    @if (isCancelled && doiSoatHuy != null)
+                    {
+                        <div class="sl-finance-row">
+                            <span><i class="bi bi-x-octagon"></i> Phí hủy hợp đồng (@tyLePhiHuy% tiền cọc)</span>
+                            <strong class="text-danger">@doiSoatHuy.TienKhauTruHuy.ToString("N0") đ</strong>
+                        </div>
+
+                        <div class="sl-finance-highlight">
+                            <span>Phải hoàn cho khách</span>
+                            <strong>@tienHoanHuy.ToString("N0") đ</strong>
+                        </div>
+
+                        <p class="sl-overview-muted">
+                            Hợp đồng đã hủy (@loaiHuyText.ToLower()) nên không bàn giao, không quyết toán. Tiền tính theo phí hủy hợp đồng.
+                        </p>
+                    }
+                    else if (isCancelled)
+                    {
+                        <p class="sl-overview-muted">Hợp đồng đã hủy, chưa có hồ sơ đối soát hủy.</p>
+                    }
+                    else
+                    {
                     <div class="sl-finance-highlight">
 
                         <span>Dự kiến hoàn cọc</span>
@@ -718,6 +783,7 @@
                     <p class="sl-overview-muted">
                         Đã trừ tiền thuê chưa thu, phí gia hạn và phí phạt. Số tiền chính thức được xác định khi chốt quyết toán.
                     </p>
+                    }
 
                 </article>
 
@@ -1635,6 +1701,42 @@
 
                     </div>
 
+                    @if (isCancelled)
+                    {
+                        if (doiSoatHuy != null)
+                        {
+                            <div class="sl-financial-row">
+                                <span><i class="bi bi-x-octagon"></i> Phí hủy hợp đồng (@tyLePhiHuy% tiền cọc)</span>
+                                <strong class="text-danger">@doiSoatHuy.TienKhauTruHuy.ToString("N0") đ</strong>
+                            </div>
+                            <div class="sl-financial-row">
+                                <span><i class="bi bi-arrow-return-left"></i> Hoàn cọc</span>
+                                <strong>@doiSoatHuy.TienCocPhaiHoanKhiHuy.ToString("N0") đ</strong>
+                            </div>
+                            <div class="sl-financial-row">
+                                <span><i class="bi bi-arrow-return-left"></i> Hoàn tiền thuê đã trả</span>
+                                <strong>@doiSoatHuy.TienThuePhaiHoanKhiHuy.ToString("N0") đ</strong>
+                            </div>
+                            <div class="sl-financial-success">
+                                <span><i class="bi bi-check-circle"></i> Tổng phải hoàn cho khách</span>
+                                <strong>@tienHoanHuy.ToString("N0") đ</strong>
+                            </div>
+                        }
+                        <div class="sl-financial-notice">
+                            <i class="bi bi-info-circle"></i>
+                            <div>
+                                <strong>Tính theo phí hủy hợp đồng</strong>
+                                <p>
+                                    Hợp đồng đã hủy trước khi bàn giao nên không có nhận trả và quyết toán.
+                                    Phí hủy trừ vào tiền cọc: hủy trước giờ nhận từ 48 giờ trở lên 0%, từ 24 đến dưới 48 giờ 30%,
+                                    dưới 24 giờ hoặc khách không đến 100%. Bất khả kháng hoặc lỗi cửa hàng được miễn phí hủy.
+                                    Tiền thuê đã trả được hoàn đủ.
+                                </p>
+                            </div>
+                        </div>
+                    }
+                    else
+                    {
                     <div class="sl-financial-success">
 
                         <span>
@@ -1647,9 +1749,10 @@
                         </strong>
 
                     </div>
+                    }
 
 
-                    @if (estimatedExtra > 0)
+                    @if (!isCancelled && estimatedExtra > 0)
                     {
                         <div class="sl-financial-warning">
 
@@ -1674,6 +1777,7 @@
                     }
 
 
+                    @if (!isCancelled) {
                     <div class="sl-financial-notice">
 
                         <i class="bi bi-info-circle"></i>
@@ -1694,6 +1798,7 @@
                         </div>
 
                     </div>
+                    }
 
                 </div>
 
@@ -1706,13 +1811,49 @@
                     <div class="sl-workflow-heading">
 
                         <h2>
-                            <i class="bi bi-wallet2"></i>
-                            Quyết toán và hoàn cọc
+                            <i class="bi @(isCancelled ? "bi-x-octagon" : "bi-wallet2")"></i>
+                            @(isCancelled ? "Đối soát hủy hợp đồng" : "Quyết toán và hoàn cọc")
                         </h2>
 
                     </div>
 
-                    <div id="contract-settlement" aria-live="polite"></div>
+                    @if (isCancelled)
+                    {
+                        @* Hủy trước bàn giao: không quyết toán. Nút xác nhận đã hoàn tiền nằm ở mục Thanh toán phía trên. *@
+                        <div id="contract-settlement" data-cancelled="1">
+                            <p class="mb-2">
+                                <span class="tag-khong-den @(doiSoatHuy?.LoaiHuy == "KHONG_DEN" ? "rui-ro" : "")"><i class="bi bi-x-octagon"></i> @loaiHuyText</span>
+                            </p>
+                            @if (doiSoatHuy == null)
+                            {
+                                <p class="muted mb-0">Chưa có hồ sơ đối soát hủy.</p>
+                            }
+                            else
+                            {
+                                <p class="mb-2">
+                                    @(doiSoatHuy.LoaiHuy == "KHONG_DEN"
+                                        ? "Khách không đến nhận máy nên không có bàn giao, không quyết toán. Tiền cọc xử lý theo phí hủy hợp đồng."
+                                        : "Hợp đồng hủy trước khi bàn giao nên không quyết toán. Tiền cọc xử lý theo phí hủy hợp đồng.")
+                                </p>
+                                <div class="sl-settlement-box">
+                                    <div class="sl-settlement-row"><span>Tiền cọc đã thu</span><span class="amount">@doiSoatHuy.TienCocDaThuKhiHuy.ToString("N0") đ</span></div>
+                                    <div class="sl-settlement-row"><span>Phí hủy (@tyLePhiHuy% tiền cọc)@(doiSoatHuy.CanCuNgoaiLeHuy != null ? " – được miễn" : "")</span><span class="amount">@doiSoatHuy.TienKhauTruHuy.ToString("N0") đ</span></div>
+                                    <div class="sl-settlement-row"><span>Hoàn cọc</span><span class="amount">@doiSoatHuy.TienCocPhaiHoanKhiHuy.ToString("N0") đ</span></div>
+                                    <div class="sl-settlement-row"><span>Hoàn tiền thuê đã trả</span><span class="amount">@doiSoatHuy.TienThuePhaiHoanKhiHuy.ToString("N0") đ</span></div>
+                                    <div class="sl-settlement-row total"><span>Tổng phải hoàn cho khách</span><span class="amount">@tienHoanHuy.ToString("N0") đ</span></div>
+                                </div>
+                                <p class="small muted mt-2 mb-0">
+                                    @(tienHoanHuy > 0
+                                        ? "Còn khoản phải hoàn: xác nhận đã trả tiền cho khách ở mục Thanh toán."
+                                        : "Không có khoản phải hoàn cho khách.")
+                                </p>
+                            }
+                        </div>
+                    }
+                    else
+                    {
+                        <div id="contract-settlement" aria-live="polite"></div>
+                    }
 
                 </div>
 

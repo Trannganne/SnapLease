@@ -252,3 +252,14 @@
 .sl-cat-thanh-toan { background: #dcfce7; color: #166534; }
 .sl-cat-gia-han { background: #f3e8ff; color: #6b21a8; }
 .sl-cat-khac { background: #f1f5f9; color: #475569; }
+
+/* Nút chat là thẻ <a>: căn giữa biểu tượng giống nút chuông (thẻ <button> tự căn giữa) */
+a.sl-notification-bell {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    text-decoration: none;
+    line-height: 1;
+    padding: 0;
+}
+a.sl-notification-bell:hover { text-decoration: none; }

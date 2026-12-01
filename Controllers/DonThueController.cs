@@ -1,14 +1,87 @@
+﻿using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
-using RentalCamera.Data;
+using RentalCamera.Models;
+using RentalCamera.Services;
 using RentalCamera.ViewModels;
 
 namespace RentalCamera.Controllers;
 
+/// <summary>
+/// Đơn thuê: mọi dữ liệu đọc qua API Backend (/api/admin/hop-dong, /api/admin/giu-cho, /api/hop-dong/{id}...).
+/// Backend tự giới hạn nhân viên trong chi nhánh của mình.
+/// </summary>
 public class DonThueController : BaseController
 {
-    private readonly RentalCameraDbContext _db;
-    public DonThueController(RentalCameraDbContext db) => _db = db;
+    // ---------- Dữ liệu API ----------
+    private sealed class HopDongDongApi
+    {
+        public string MaHopDong { get; set; } = "";
+        public string MaGiuCho { get; set; } = "";
+        public string MaKhachThue { get; set; } = "";
+        public string MaCuaHang { get; set; } = "";
+        public string? MaNhanVien { get; set; }
+        public DateTime NgayTaoHopDong { get; set; }
+        public DateTime? NgayKy { get; set; }
+        public string TrangThai { get; set; } = "";
+        public DateTime ThoiGianBanGiao { get; set; }
+        public DateTime ThoiGianTraDuKien { get; set; }
+        public decimal TongTien { get; set; }
+        public decimal TongTienCoc { get; set; }
+        public bool DaXacNhanBanGiao { get; set; }
+        public string? TenKhachHang { get; set; }
+        public int SoLanKhongDen { get; set; }
+
+        public HopDong ToEntity() => new()
+        {
+            MaHopDong = MaHopDong, MaGiuCho = MaGiuCho, MaKhachThue = MaKhachThue, MaCuaHang = MaCuaHang, MaNhanVien = MaNhanVien,
+            NgayKy = NgayKy, TrangThai = TrangThai, ThoiGianBanGiao = ThoiGianBanGiao, ThoiGianTraDuKien = ThoiGianTraDuKien,
+            TongTien = TongTien, TongTienCoc = TongTienCoc, DaXacNhanBanGiao = DaXacNhanBanGiao,
+            KhachThue = new KhachThue { MaKhachThue = MaKhachThue, HoTen = string.IsNullOrWhiteSpace(TenKhachHang) ? null : TenKhachHang }
+        };
+    }
+
+    private sealed class GiuChoChiTietApi
+    {
+        public string MaChiTietGiuCho { get; set; } = "";
+        public string MaDongMay { get; set; } = "";
+        public int SoLuong { get; set; }
+        public DateTime NgayBatDau { get; set; }
+        public DateTime NgayKetThuc { get; set; }
+    }
+
+    private sealed class GiuChoApi
+    {
+        public string MaGiuCho { get; set; } = "";
+        public string MaGioHang { get; set; } = "";
+        public string MaKhachThue { get; set; } = "";
+        public string MaCuaHang { get; set; } = "";
+        public DateTime NgayTao { get; set; }
+        public DateTime HetHanLuc { get; set; }
+        public string TrangThai { get; set; } = "";
+        public string? TenKhachHang { get; set; }
+        public List<GiuChoChiTietApi> ChiTiet { get; set; } = new();
+
+        public GioHang ToGioHang() => new()
+        {
+            MaGioHang = MaGioHang, MaKhachThue = MaKhachThue, MaCuaHang = MaCuaHang,
+            // Giờ giữ chỗ lưu UTC: đổi sang giờ địa phương để hiển thị
+            NgayTao = UtcSangGioDiaPhuong(NgayTao), HetHanGiuCho = UtcSangGioDiaPhuong(HetHanLuc),
+            TrangThai = TrangThai == "DA_CHUYEN_HOP_DONG" ? "DA_CHUYEN_HOP_DONG" : "DANG_CHON",
+            KhachThue = new KhachThue { MaKhachThue = MaKhachThue, HoTen = string.IsNullOrWhiteSpace(TenKhachHang) ? null : TenKhachHang }
+        };
+    }
+
+    private async Task<List<T>> DocHetAsync<T>(string url)
+    {
+        var ketQua = new List<T>();
+        for (var trang = 1; trang <= 50; trang++)
+        {
+            var page = await Api.GetAsync<BackendApi.TrangDuLieu<T>>($"{url}{(url.Contains('?') ? "&" : "?")}kichThuocTrang=100&trang={trang}");
+            ketQua.AddRange(page.DuLieu);
+            if (ketQua.Count >= page.TongSo || page.DuLieu.Count == 0) break;
+        }
+        return ketQua;
+    }
 
     public async Task<IActionResult> Index(string? chiNhanh, string? trangThai, DateTime? tuNgay, DateTime? denNgay,
         string? maHopDong, bool quaHan = false, string? giuCho = null)
@@ -24,113 +97,78 @@ public class DonThueController : BaseController
             denNgay = null;
         }
 
-        var contracts = _db.HopDong.TagWith("DonThue.Index.HopDong").AsNoTracking().Include(x => x.KhachThue).AsQueryable();
-        var carts = _db.GioHang.TagWith("DonThue.Index.GioHang").AsNoTracking().Include(x => x.KhachThue).AsQueryable();
-
-        if (!string.IsNullOrWhiteSpace(chiNhanh))
+        try
         {
-            contracts = contracts.Where(x => x.MaCuaHang == chiNhanh);
-            carts = carts.Where(x => _db.ChiTietGioHang.Any(ct => ct.MaGioHang == x.MaGioHang && ct.MaCuaHang == chiNhanh));
-        }
-        if (!string.IsNullOrWhiteSpace(trangThai))
-        {
-            contracts = contracts.Where(x => x.TrangThai == trangThai);
-            carts = carts.Where(x => x.TrangThai == trangThai);
-        }
-        if (tuNgay.HasValue)
-        {
-            var start = tuNgay.Value.Date;
-            contracts = contracts.Where(x => x.ThoiGianBanGiao >= start);
-            carts = carts.Where(x => x.NgayTao >= start);
-        }
-        if (denNgay.HasValue)
-        {
-            var finish = denNgay.Value.Date.AddDays(1);
-            contracts = contracts.Where(x => x.ThoiGianBanGiao < finish);
-            carts = carts.Where(x => x.NgayTao < finish);
-        }
-        if (!string.IsNullOrWhiteSpace(maHopDong)) contracts = contracts.Where(x => x.MaHopDong.Contains(maHopDong.Trim()));
-        if (quaHan)
-        {
-            // Lấy giờ của web trước: DateTime.Now viết trong truy vấn sẽ thành giờ SQL Server (container chạy UTC, lệch 7 giờ)
-            var now = DateTime.Now;
-            contracts = contracts.Where(x => x.TrangThai == "DANG_THUE" && x.ThoiGianTraDuKien < now);
-        }
-        if (!string.IsNullOrWhiteSpace(giuCho))
-        {
-            // GiuCho.HetHanLuc lưu theo giờ UTC; job hết hạn có thể đang tắt nên phải so cả thời gian
-            var utcNow = DateTime.UtcNow;
-            if (giuCho == "CON_HAN")
-                carts = carts.Where(x => _db.GiuCho.Any(g => g.MaGioHang == x.MaGioHang &&
-                    g.TrangThai == "DANG_GIU" && g.HetHanLuc > utcNow));
-            else if (giuCho == "HET_HAN")
-                carts = carts.Where(x => _db.GiuCho.Any(g => g.MaGioHang == x.MaGioHang &&
-                    (g.TrangThai == "HET_HAN" || (g.TrangThai == "DANG_GIU" && g.HetHanLuc <= utcNow))));
-            else carts = carts.Where(x => x.TrangThai == giuCho);
-        }
-
-        ViewBag.MaHopDong = maHopDong; ViewBag.QuaHan = quaHan; ViewBag.GiuCho = giuCho;
-
-        // Dropdown chi nhánh: admin thấy tất cả, nhân viên chỉ thấy chi nhánh của mình
-        var branchQuery = _db.CuaHang.TagWith("DonThue.Index.CuaHang").AsNoTracking();
-        if (!IsAdmin) branchQuery = branchQuery.Where(x => x.MaCuaHang == MaCuaHangNhanVien);
-        ViewBag.ChiNhanh = await branchQuery.OrderBy(x => x.TenCuaHang).ToListAsync();
-
-        ViewBag.ChiNhanhDaChon = chiNhanh;
-        ViewBag.TrangThaiDaChon = trangThai;
-        ViewBag.TuNgay = tuNgay?.ToString("yyyy-MM-dd");
-        ViewBag.DenNgay = denNgay?.ToString("yyyy-MM-dd");
-
-        var danhSachGioHang = await carts.OrderByDescending(x => x.NgayTao).ToListAsync();
-        var cartIds = danhSachGioHang.Select(x => x.MaGioHang).ToList();
-        var cartBranches = await _db.ChiTietGioHang.AsNoTracking()
-            .Where(x => cartIds.Contains(x.MaGioHang))
-            .Select(x => new { x.MaGioHang, x.MaCuaHang }).ToListAsync();
-        var branchByCart = cartBranches.GroupBy(x => x.MaGioHang).ToDictionary(g => g.Key, g => g.First().MaCuaHang);
-        var holds = await _db.GiuCho.AsNoTracking()
-            .Where(x => cartIds.Contains(x.MaGioHang))
-            .Select(x => new { x.MaGioHang, x.NgayTao, x.HetHanLuc }).ToListAsync();
-        var latestHoldByCart = holds.GroupBy(x => x.MaGioHang)
-            .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.NgayTao).First());
-        foreach (var cart in danhSachGioHang)
-        {
-            cart.MaCuaHang = branchByCart.TryGetValue(cart.MaGioHang, out var branch) ? branch : "";
-            if (latestHoldByCart.TryGetValue(cart.MaGioHang, out var hold))
+            var storeQuery = string.IsNullOrWhiteSpace(chiNhanh) ? "" : "maCuaHang=" + Uri.EscapeDataString(chiNhanh);
+            // Lấy toàn bộ hợp đồng trong phạm vi chi nhánh: bộ lọc ngày tính theo giờ hẹn bàn giao như trước
+            var tatCa = await DocHetAsync<HopDongDongApi>("api/admin/hop-dong?" + storeQuery);
+            IEnumerable<HopDongDongApi> contracts = tatCa;
+            if (!string.IsNullOrWhiteSpace(trangThai)) contracts = contracts.Where(x => x.TrangThai == trangThai);
+            if (tuNgay.HasValue) contracts = contracts.Where(x => x.ThoiGianBanGiao >= tuNgay.Value.Date);
+            if (denNgay.HasValue) contracts = contracts.Where(x => x.ThoiGianBanGiao < denNgay.Value.Date.AddDays(1));
+            if (!string.IsNullOrWhiteSpace(maHopDong)) contracts = contracts.Where(x => x.MaHopDong.Contains(maHopDong.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (quaHan)
             {
-                // GioHang.NgayTao được Backend ghi lúc giờ UTC, lúc giờ địa phương; GiuCho luôn là UTC nên đáng tin hơn
-                cart.NgayTao = UtcSangGioDiaPhuong(hold.NgayTao);
-                cart.HetHanGiuCho = UtcSangGioDiaPhuong(hold.HetHanLuc);
+                var now = DateTime.Now;
+                contracts = contracts.Where(x => x.TrangThai == "DANG_THUE" && x.ThoiGianTraDuKien < now);
             }
+            var danhSachHopDong = contracts.OrderByDescending(x => x.NgayKy ?? x.NgayTaoHopDong).ToList();
+
+            // Giữ chỗ (mỗi giỏ lấy lần giữ chỗ mới nhất)
+            var holds = (await DocHetAsync<GiuChoApi>("api/admin/giu-cho?" + storeQuery))
+                .GroupBy(x => x.MaGioHang).Select(g => g.OrderByDescending(x => x.NgayTao).First()).ToList();
+            IEnumerable<GiuChoApi> carts = holds;
+            if (!string.IsNullOrWhiteSpace(trangThai)) carts = carts.Where(x => x.ToGioHang().TrangThai == trangThai);
+            if (tuNgay.HasValue) carts = carts.Where(x => UtcSangGioDiaPhuong(x.NgayTao) >= tuNgay.Value.Date);
+            if (denNgay.HasValue) carts = carts.Where(x => UtcSangGioDiaPhuong(x.NgayTao) < denNgay.Value.Date.AddDays(1));
+            if (!string.IsNullOrWhiteSpace(giuCho))
+            {
+                var utcNow = DateTime.UtcNow;
+                carts = giuCho switch
+                {
+                    "CON_HAN" => carts.Where(x => x.TrangThai == "DANG_GIU" && x.HetHanLuc > utcNow),
+                    "HET_HAN" => carts.Where(x => x.TrangThai == "HET_HAN" || (x.TrangThai == "DANG_GIU" && x.HetHanLuc <= utcNow)),
+                    _ => carts.Where(x => x.ToGioHang().TrangThai == giuCho)
+                };
+            }
+            var danhSachGioHang = carts.OrderByDescending(x => x.NgayTao).Select(x => x.ToGioHang()).ToList();
+
+            ViewBag.MaHopDong = maHopDong; ViewBag.QuaHan = quaHan; ViewBag.GiuCho = giuCho;
+            ViewBag.ChiNhanh = await LayChiNhanhAsync();
+            ViewBag.ChiNhanhDaChon = chiNhanh;
+            ViewBag.TrangThaiDaChon = trangThai;
+            ViewBag.TuNgay = tuNgay?.ToString("yyyy-MM-dd");
+            ViewBag.DenNgay = denNgay?.ToString("yyyy-MM-dd");
+
+            // Tag đỏ khách không đến: Backend trả số lần theo từng hợp đồng, cộng lại theo khách
+            ViewBag.HopDongKhongDen = tatCa.Where(x => x.SoLanKhongDen > 0).Select(x => x.MaHopDong).ToHashSet();
+            ViewBag.SoLanKhongDen = tatCa.Where(x => x.SoLanKhongDen > 0).GroupBy(x => x.MaKhachThue)
+                .ToDictionary(g => g.Key, g => g.Sum(x => x.SoLanKhongDen));
+
+            // Cọc chờ xác nhận: đọc thanh toán của các hợp đồng chưa bàn giao
+            var cocCho = new List<CocChoXacNhanVM>();
+            foreach (var h in tatCa.Where(x => x.TrangThai is "CHO_KY" or "DA_KY" or "CHO_BAN_GIAO"))
+            {
+                var tts = await Api.GetAsync<List<ThanhToan>>($"api/hop-dong/{Uri.EscapeDataString(h.MaHopDong)}/thanh-toan");
+                cocCho.AddRange(tts.Where(t => t.LoaiThanhToan == "TIEN_COC" && t.TrangThai == "CHO_THANH_TOAN")
+                    .Select(t => new CocChoXacNhanVM { MaHopDong = h.MaHopDong, KhachHang = h.TenKhachHang ?? h.MaKhachThue, PhuongThuc = t.PhuongThuc, SoTien = t.SoTien }));
+            }
+            ViewBag.CocChoXacNhan = cocCho.OrderBy(x => x.MaHopDong).ToList();
+
+            // Quá giờ hẹn hơn 2 giờ mà chưa bàn giao: hàng đợi kiểm tra khách không đến của Backend
+            ViewBag.KhachChuaNhan = (await Api.GetAsync<List<HopDongDongApi>>("api/hop-dong/can-kiem-tra-nhan"))
+                .Where(x => string.IsNullOrWhiteSpace(chiNhanh) || x.MaCuaHang == chiNhanh)
+                .OrderBy(x => x.ThoiGianBanGiao).Select(x => x.MaHopDong).ToList();
+
+            // Nhân viên phụ trách: chỉ Admin đọc được danh sách nhân viên
+            ViewBag.TenNhanVien = IsAdmin
+                ? (await Api.GetAsync<BackendApi.TrangDuLieu<ApiDto.NhanVienApi>>("api/nhan-vien?kichThuocTrang=100")).DuLieu
+                    .ToDictionary(x => x.MaNhanVien, x => x.HoTen)
+                : new Dictionary<string, string>();
+
+            return View(new OrderVM { GioHang = danhSachGioHang, HopDong = danhSachHopDong.Select(x => x.ToEntity()).ToList() });
         }
-
-        var danhSachHopDong = await contracts.OrderByDescending(x => x.NgayKy).ToListAsync();
-
-        // Cọc chờ xác nhận trong phạm vi chi nhánh, không phụ thuộc bộ lọc của danh sách hợp đồng
-        var storeFilter = IsAdmin ? chiNhanh : MaCuaHangNhanVien;
-        ViewBag.CocChoXacNhan = await (from payment in _db.ThanhToan.AsNoTracking()
-                                       join contract in _db.HopDong.AsNoTracking() on payment.MaHopDong equals contract.MaHopDong
-                                       join customer in _db.KhachThue.AsNoTracking() on contract.MaKhachThue equals customer.MaKhachThue
-                                       where payment.LoaiThanhToan == "TIEN_COC" && payment.TrangThai == "CHO_THANH_TOAN"
-                                             && (string.IsNullOrEmpty(storeFilter) || contract.MaCuaHang == storeFilter)
-                                       orderby contract.MaHopDong
-                                       select new CocChoXacNhanVM { MaHopDong = contract.MaHopDong, KhachHang = customer.HoTen ?? customer.MaKhachThue, PhuongThuc = payment.PhuongThuc, SoTien = payment.SoTien })
-                                      .ToListAsync();
-
-        // Quá giờ hẹn hơn 2 giờ mà chưa bàn giao: cần kiểm tra khách không đến. Hợp đồng chưa giao máy không có NgayGiaoThucTe
-        var moc = DateTime.Now.AddHours(-2);
-        ViewBag.KhachChuaNhan = await _db.HopDong.AsNoTracking()
-            .Where(x => (x.TrangThai == "DA_KY" || x.TrangThai == "CHO_BAN_GIAO") && x.ThoiGianBanGiao <= moc &&
-                        (string.IsNullOrEmpty(storeFilter) || x.MaCuaHang == storeFilter) &&
-                        !_db.ChiTietHopDong.Any(c => c.MaHopDong == x.MaHopDong && c.NgayGiaoThucTe != null))
-            .OrderBy(x => x.ThoiGianBanGiao).Select(x => x.MaHopDong).ToListAsync();
-
-        // Nhân viên phụ trách: chỉ có sau khi hợp đồng được phân bổ máy
-        var staffIds = danhSachHopDong.Where(x => x.MaNhanVien != null).Select(x => x.MaNhanVien!).Distinct().ToList();
-        ViewBag.TenNhanVien = await _db.NhanVien.AsNoTracking()
-            .Where(x => staffIds.Contains(x.MaNhanVien))
-            .ToDictionaryAsync(x => x.MaNhanVien, x => x.HoTen);
-
-        return View(new OrderVM { GioHang = danhSachGioHang, HopDong = danhSachHopDong });
+        catch (ApiException ex) { return LoiApi(ex); }
     }
 
     private static DateTime UtcSangGioDiaPhuong(DateTime utc) =>
@@ -138,104 +176,214 @@ public class DonThueController : BaseController
 
     public async Task<IActionResult> GiuChoDetails(string id)
     {
-        var cart = await _db.GioHang.AsNoTracking().Include(x => x.KhachThue).FirstOrDefaultAsync(x => x.MaGioHang == id);
-        if (cart == null) return NotFound();
+        try
+        {
+            var hold = (await DocHetAsync<GiuChoApi>("api/admin/giu-cho"))
+                .Where(x => x.MaGioHang == id).OrderByDescending(x => x.NgayTao).FirstOrDefault();
+            if (hold == null) return NotFound();
+            // PHÂN QUYỀN: Backend đã chỉ trả giữ chỗ trong chi nhánh của nhân viên
+            if (!DuocThaoTacChiNhanh(hold.MaCuaHang)) return KhongCoQuyen("Giữ chỗ này thuộc chi nhánh khác.");
 
-        var maCuaHang = await _db.ChiTietGioHang.AsNoTracking().Where(x => x.MaGioHang == id).Select(x => x.MaCuaHang).FirstOrDefaultAsync();
-        // PHÂN QUYỀN: nhân viên chỉ xem giỏ/giữ chỗ thuộc chi nhánh mình
-        if (!DuocThaoTacChiNhanh(maCuaHang)) return KhongCoQuyen("Giữ chỗ này thuộc chi nhánh khác.");
+            var items = new List<ChiTietGioHang>();
+            foreach (var d in hold.ChiTiet)
+            {
+                var dong = await Api.TimAsync<ApiDto.ThietBiApi>($"api/dong-may/{Uri.EscapeDataString(d.MaDongMay)}");
+                items.Add(new ChiTietGioHang
+                {
+                    MaChiTietGioHang = d.MaChiTietGiuCho, MaGioHang = id, MaCuaHang = hold.MaCuaHang, MaDongMay = d.MaDongMay,
+                    SoLuong = d.SoLuong, NgayBatDau = d.NgayBatDau, NgayKetThuc = d.NgayKetThuc,
+                    TienCoc = (dong?.TienCoc ?? 0) * d.SoLuong,
+                    DongMay = new DongMay { MaDongMay = d.MaDongMay, TenDongMay = dong?.TenDongMay ?? d.MaDongMay }
+                });
+            }
+            ViewBag.Items = items;
+            ViewBag.Branch = (await LayChiNhanhAsync()).FirstOrDefault(x => x.MaCuaHang == hold.MaCuaHang);
+            return View(hold.ToGioHang());
+        }
+        catch (ApiException ex) { return LoiApi(ex); }
+    }
 
-        ViewBag.Items = await _db.ChiTietGioHang.AsNoTracking().Include(x => x.DongMay).Where(x => x.MaGioHang == id).ToListAsync();
-        cart.MaCuaHang = maCuaHang ?? "";
-        var holdCreatedUtc = await _db.GiuCho.AsNoTracking().Where(x => x.MaGioHang == id)
-            .OrderByDescending(x => x.NgayTao).Select(x => (DateTime?)x.NgayTao).FirstOrDefaultAsync();
-        if (holdCreatedUtc.HasValue) cart.NgayTao = UtcSangGioDiaPhuong(holdCreatedUtc.Value);
-        ViewBag.Branch = await _db.CuaHang.AsNoTracking().FirstOrDefaultAsync(x => x.MaCuaHang == maCuaHang);
-        return View(cart);
+    // ---------- Chi tiết hợp đồng: GET /api/hop-dong/{id} ----------
+    private sealed class DatTheoDongMayApi
+    {
+        public string MaDongMay { get; set; } = "";
+        public string? TenDongMay { get; set; }
+        public int SoLuong { get; set; }
+        public decimal? ThanhTien { get; set; }
+        public decimal? GiaGoc { get; set; }
+        public decimal? DonGiaSauKhuyenMai { get; set; }
+    }
+
+    private sealed class ChiTietApi
+    {
+        public string MaChiTietHopDong { get; set; } = "";
+        public string MaThietBi { get; set; } = "";
+        public string MaDongMay { get; set; } = "";
+        public string? SoSerial { get; set; }
+        public decimal DonGia { get; set; }
+        public string? TinhTrangLucGiao { get; set; }
+        public DateTime? NgayGiaoThucTe { get; set; }
+        public string? TinhTrangLucNhan { get; set; }
+        public DateTime? NgayNhanThucTe { get; set; }
+        public bool CoHuHong { get; set; }
+    }
+
+    private sealed class ChiTietHopDongApi
+    {
+        public string MaHopDong { get; set; } = "";
+        public string MaGioHang { get; set; } = "";
+        public string MaGiuCho { get; set; } = "";
+        public string MaKhachThue { get; set; } = "";
+        public string? MaNhanVien { get; set; }
+        public string MaCuaHang { get; set; } = "";
+        public DateTime? NgayKy { get; set; }
+        public DateTime ThoiGianBanGiao { get; set; }
+        public DateTime ThoiGianTraDuKien { get; set; }
+        public decimal TongTien { get; set; }
+        public decimal TongTienCoc { get; set; }
+        public string? HinhThucKy { get; set; }
+        public string TrangThai { get; set; } = "";
+        public string? TepHopDongUrl { get; set; }
+        public bool DaXacNhanBanGiao { get; set; }
+        public KhachThue? KhachThue { get; set; }
+        public ApiDto.CuaHangApi? ChiNhanh { get; set; }
+        public List<DatTheoDongMayApi> DatTheoDongMay { get; set; } = new();
+        public List<ChiTietApi> ChiTiet { get; set; } = new();
+        public JsonElement? QuyetToan { get; set; }
+        public List<ThanhToan> ThanhToan { get; set; } = new();
+        public DoiSoatHuyHopDong? DoiSoatHuy { get; set; }
     }
 
     public async Task<IActionResult> Details(string id)
     {
-        var h = await _db.HopDong.Include(x => x.KhachThue).FirstOrDefaultAsync(x => x.MaHopDong == id);
-        if (h == null) return NotFound();
-        // PHÂN QUYỀN: nhân viên chỉ mở hợp đồng thuộc chi nhánh mình (giống Backend CanAccessContractAsync)
-        if (!DuocThaoTacChiNhanh(h.MaCuaHang)) return KhongCoQuyen("Hợp đồng này thuộc chi nhánh khác.");
+        try
+        {
+            var d = await Api.TimAsync<ChiTietHopDongApi>($"api/hop-dong/{Uri.EscapeDataString(id)}");
+            if (d == null) return NotFound();
+            // PHÂN QUYỀN: Backend đã kiểm tra (CanAccessContractAsync); web kiểm lại cho chắc
+            if (!DuocThaoTacChiNhanh(d.MaCuaHang)) return KhongCoQuyen("Hợp đồng này thuộc chi nhánh khác.");
 
-        var ids = await _db.ChiTietHopDong.Where(x => x.MaHopDong == id).Select(x => x.MaChiTietHopDong).ToListAsync();
-        ViewBag.PhiPhat = await _db.PhieuPhat.Where(x => ids.Contains(x.MaChiTietHopDong)).OrderByDescending(x => x.NgayLap).ToListAsync();
-        var ct = await _db.ChiTietHopDong.Where(x => x.MaHopDong == id).ToListAsync();
-        ViewBag.ChiTiet = ct;
-        var tbIds = ct.Select(x => x.MaThietBi).ToList();
-        ViewBag.ThietBi = await _db.ThietBi.Include(x => x.DongMay).ThenInclude(x => x!.DanhMuc).Where(x => tbIds.Contains(x.MaThietBi)).ToListAsync();
-        ViewBag.ThanhToan = await _db.ThanhToan.Where(x => x.MaHopDong == id).ToListAsync();
-        // Số máy cần phân bổ theo đúng nguồn Backend kiểm tra (chi tiết giữ chỗ của hợp đồng)
-        var dongCanPhanBo = await (from line in _db.ChiTietGiuCho.AsNoTracking()
-                                   join model in _db.DongMay.AsNoTracking() on line.MaDongMay equals model.MaDongMay
-                                   join cart in _db.ChiTietGioHang.AsNoTracking() on line.MaChiTietGioHang equals cart.MaChiTietGioHang into carts
-                                   from cart in carts.DefaultIfEmpty()
-                                   where line.MaGiuCho == h.MaGiuCho
-                                   select new { line.MaDongMay, model.TenDongMay, line.SoLuong, model.GiaThueNgay, ThanhTien = cart == null ? 0m : cart.ThanhTien })
-                                  .ToListAsync();
-        var maDongCan = dongCanPhanBo.Select(x => x.MaDongMay).Distinct().ToList();
-        var anhDaiDien = await _db.AnhThietBi.AsNoTracking()
-            .Where(x => x.LaAnhDaiDien && maDongCan.Contains(x.MaDongMay))
-            .ToListAsync();
-        var soNgayThue = Math.Max(1, (int)Math.Ceiling((h.ThoiGianTraDuKien - h.ThoiGianBanGiao).TotalDays));
-        // Đơn giá theo số tiền đã chốt trên hợp đồng; thiếu dòng giỏ hàng thì dùng giá niêm yết của dòng máy
-        ViewBag.CanPhanBo = dongCanPhanBo
-            .GroupBy(x => new { x.MaDongMay, x.TenDongMay, x.GiaThueNgay })
-            .Select(g =>
+            var h = new HopDong
+            {
+                MaHopDong = d.MaHopDong, MaGioHang = d.MaGioHang, MaGiuCho = d.MaGiuCho, MaKhachThue = d.MaKhachThue,
+                MaNhanVien = d.MaNhanVien, MaCuaHang = d.MaCuaHang, NgayKy = d.NgayKy, ThoiGianBanGiao = d.ThoiGianBanGiao,
+                ThoiGianTraDuKien = d.ThoiGianTraDuKien, TongTien = d.TongTien, TongTienCoc = d.TongTienCoc,
+                HinhThucKy = d.HinhThucKy, TrangThai = d.TrangThai, TepHopDongUrl = d.TepHopDongUrl,
+                DaXacNhanBanGiao = d.DaXacNhanBanGiao, KhachThue = d.KhachThue
+            };
+
+            var chiTiet = d.ChiTiet.Select(x => new ChiTietHopDong
+            {
+                MaChiTietHopDong = x.MaChiTietHopDong, MaHopDong = id, MaThietBi = x.MaThietBi, DonGia = x.DonGia,
+                TinhTrangLucGiao = x.TinhTrangLucGiao, NgayGiaoThucTe = x.NgayGiaoThucTe,
+                TinhTrangLucNhan = x.TinhTrangLucNhan, NgayNhanThucTe = x.NgayNhanThucTe, CoHuHong = x.CoHuHong
+            }).ToList();
+            ViewBag.ChiTiet = chiTiet;
+            ViewBag.PhiPhat = (await Api.GetAsync<List<PhieuPhat>>($"api/phieu-phat?maHopDong={Uri.EscapeDataString(id)}"))
+                .OrderByDescending(x => x.NgayLap).ToList();
+
+            // Thiết bị đã phân bổ (thông tin dòng máy, danh mục lấy từ API thiết bị)
+            var thietBi = new List<ThietBi>();
+            foreach (var x in d.ChiTiet)
+            {
+                var tb = await Api.TimAsync<ApiDto.ThietBiApi>($"api/thiet-bi/{Uri.EscapeDataString(x.MaThietBi)}");
+                thietBi.Add(tb?.ToEntity() ?? new ThietBi { MaThietBi = x.MaThietBi, MaDongMay = x.MaDongMay, SoSerial = x.SoSerial ?? "" });
+            }
+            ViewBag.ThietBi = thietBi;
+            ViewBag.ThanhToan = d.ThanhToan;
+
+            // Số máy cần phân bổ theo dòng máy đã đặt (Backend kiểm tra theo chi tiết giữ chỗ)
+            var soNgayThue = Math.Max(1, (int)Math.Ceiling((h.ThoiGianTraDuKien - h.ThoiGianBanGiao).TotalDays));
+            var canPhanBo = new List<PhanBoDongMayVM>();
+            foreach (var g in d.DatTheoDongMay.GroupBy(x => x.MaDongMay))
             {
                 var soLuong = g.Sum(x => x.SoLuong);
-                var thanhTien = g.Sum(x => x.ThanhTien);
-                return new PhanBoDongMayVM
+                var thanhTien = g.Sum(x => x.ThanhTien ?? 0);
+                var dong = await Api.TimAsync<ApiDto.ThietBiApi>($"api/dong-may/{Uri.EscapeDataString(g.Key)}");
+                canPhanBo.Add(new PhanBoDongMayVM
                 {
-                    MaDongMay = g.Key.MaDongMay,
-                    TenDongMay = g.Key.TenDongMay,
+                    MaDongMay = g.Key,
+                    TenDongMay = g.First().TenDongMay ?? dong?.TenDongMay ?? g.Key,
                     SoLuong = soLuong,
-                    DonGiaNgay = thanhTien > 0 && soLuong > 0 ? thanhTien / soLuong / soNgayThue : g.Key.GiaThueNgay,
-                    Anh = anhDaiDien.FirstOrDefault(a => a.MaDongMay == g.Key.MaDongMay)?.DuongDanAnh
-                };
-            })
-            .ToList();
-        ViewBag.TenCuaHang = await _db.CuaHang.AsNoTracking().Where(x => x.MaCuaHang == h.MaCuaHang).Select(x => x.TenCuaHang).FirstOrDefaultAsync();
-        ViewBag.AnhBienBan = await _db.AnhBienBan.AsNoTracking()
-            .Where(x => ids.Contains(x.MaChiTietHopDong)).OrderBy(x => x.ThoiGianChup).ToListAsync();
-        ViewBag.BienBanNhanTra = await _db.BienBanNhanTra.AsNoTracking().FirstOrDefaultAsync(x => x.MaHopDong == id);
-        ViewBag.DaChotQuyetToan = await _db.QuyetToanHopDong.AsNoTracking().AnyAsync(x => x.MaHopDong == id);
-        // Máy đủ số lần cho thuê: không đưa vào danh sách phân bổ
-        var mayChiNhanh = await _db.ThietBi.AsNoTracking().Where(x => x.MaCuaHang == h.MaCuaHang).Select(x => x.MaThietBi).ToListAsync();
-        ViewBag.MayDenHanBaoTri = (await RentalCamera.Services.BaoTriDinhKy.MayDenHanAsync(_db,
-            HttpContext.RequestServices.GetRequiredService<IWebHostEnvironment>().ContentRootPath, mayChiNhanh)).ToList();
-        // Tiền khách trả dư qua VNPAY chưa lập khoản hoàn
-        var maThanhToan = await _db.ThanhToan.AsNoTracking().Where(x => x.MaHopDong == id).Select(x => x.MaThanhToan).ToListAsync();
-        var traDu = await _db.YeuCauThanhToanVnpay.AsNoTracking()
-            .Where(x => maThanhToan.Contains(x.MaThanhToan) && x.LaThuThua && x.TrangThai == "THANH_CONG")
-            .SumAsync(x => (decimal?)x.SoTien) ?? 0;
-        var daLapHoan = await _db.ThanhToan.AsNoTracking()
-            .Where(x => x.MaHopDong == id && x.LoaiThanhToan == "HOAN_THU_THUA" && (x.TrangThai == "CHO_THANH_TOAN" || x.TrangThai == "DA_HOAN" || x.TrangThai == "THANH_CONG"))
-            .SumAsync(x => (decimal?)x.SoTien) ?? 0;
-        ViewBag.ThuThuaChuaHoan = Math.Max(0, traDu - daLapHoan);
-        // Backend chỉ chuyển phụ lục quá hạn sang "hết hạn" khi có lời gọi GET hợp đồng; web đọc DB nên phải gọi trước
-        var nowUtc = DateTime.UtcNow;
-        var coPhuLucQuaHan = await _db.PhuLuc.AsNoTracking().AnyAsync(x => x.MaHopDong == id &&
-            (x.TrangThai == "CHO_XAC_NHAN" && x.HanXuLyUtc <= nowUtc || x.TrangThai == "CHO_KY" && x.HanKyUtc <= nowUtc));
-        if (coPhuLucQuaHan)
-        {
-            try
-            {
-                using var client = HttpContext.RequestServices.GetRequiredService<IHttpClientFactory>().CreateClient("RentalCameraApi");
-                client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", HttpContext.Session.GetString("AccessToken"));
-                using var _ = await client.GetAsync($"api/hop-dong/{Uri.EscapeDataString(id)}");
+                    DonGiaNgay = thanhTien > 0 && soLuong > 0 ? thanhTien / soLuong / soNgayThue : g.First().DonGiaSauKhuyenMai ?? dong?.GiaThueNgay ?? 0,
+                    Anh = dong?.Anh?.FirstOrDefault(a => a.LaAnhDaiDien)?.DuongDanAnh is string u ? RentalCamera.Controllers.SnapLeaseController.DuongDanHienThiAnh(u) : null
+                });
             }
-            catch (HttpRequestException)
-            {
-                // Không gọi được API thì vẫn mở trang; lần mở sau sẽ thử lại
-            }
+            ViewBag.CanPhanBo = canPhanBo;
+            ViewBag.TenCuaHang = d.ChiNhanh?.TenCuaHang;
+            ViewBag.AnhBienBan = (await Api.GetAsync<List<AnhBienBan>>($"api/hop-dong/{Uri.EscapeDataString(id)}/anh-bien-ban"))
+                .OrderBy(x => x.ThoiGianChup).ToList();
+            // Biên bản nhận trả và kết quả kiểm tra từng máy: object nhanTra trong quyết toán của Backend
+            ViewBag.BienBanNhanTra = await DocNhanTraAsync(id, chiTiet);
+            ViewBag.DaChotQuyetToan = d.QuyetToan is { ValueKind: JsonValueKind.Object } qt &&
+                qt.TryGetProperty("trangThaiQuyetToan", out var tt) && tt.GetString() == "DA_CHOT";
+
+            // Máy đủ số lần cho thuê: không đưa vào danh sách phân bổ
+            var (lich, phieuBaoTri) = await BaoTriDinhKy.DocAsync(Api, h.MaCuaHang);
+            var mayChiNhanh = (await Api.GetAsync<List<ApiDto.ThietBiApi>>($"api/thiet-bi?maCuaHang={Uri.EscapeDataString(h.MaCuaHang)}"))
+                .Select(x => x.MaThietBi).ToList();
+            ViewBag.MayDenHanBaoTri = BaoTriDinhKy.MayDenHan(lich, phieuBaoTri, mayChiNhanh).ToList();
+
+            // Backend không trả số tiền trả dư VNPAY trong API chi tiết nên web không hiện mục hoàn tiền thu thừa
+            ViewBag.ThuThuaChuaHoan = 0m;
+            ViewBag.PhuLuc = (await Api.GetAsync<List<PhuLuc>>($"api/hop-dong/{Uri.EscapeDataString(id)}/phu-luc"))
+                .OrderByDescending(x => x.NgayLap).ToList();
+            ViewBag.NhanVienPhuTrach = h.MaNhanVien == null ? null
+                : IsAdmin ? (await Api.TimAsync<ApiDto.NhanVienApi>($"api/nhan-vien/{Uri.EscapeDataString(h.MaNhanVien)}"))?.HoTen ?? h.MaNhanVien
+                : h.MaNhanVien == MaNhanVienDangNhap ? HttpContext.Session.GetString("User") : h.MaNhanVien;
+
+            // Tag đỏ khách không đến và hồ sơ hủy
+            ViewBag.DoiSoatHuy = h.TrangThai == "DA_HUY" ? d.DoiSoatHuy : null;
+            ViewBag.LaKhongDen = d.DoiSoatHuy is { LoaiHuy: "KHONG_DEN", CanCuNgoaiLeHuy: null };
+            ViewBag.SoLanKhongDen = await SoLanKhongDenAsync(h.MaKhachThue);
+            return View(h);
         }
-        ViewBag.PhuLuc = await _db.PhuLuc.AsNoTracking().Where(x => x.MaHopDong == id).OrderByDescending(x => x.NgayLap).ToListAsync();
-        ViewBag.NhanVienPhuTrach = h.MaNhanVien == null ? null
-            : await _db.NhanVien.AsNoTracking().Where(x => x.MaNhanVien == h.MaNhanVien).Select(x => x.HoTen).FirstOrDefaultAsync();
-        return View(h);
+        catch (ApiException ex) { return LoiApi(ex); }
+    }
+
+    private sealed class NhanLaiChiTietApi
+    {
+        public string MaChiTietHopDong { get; set; } = "";
+        public bool? ThieuPhuKien { get; set; }
+        public string? TinhTrangPhuKien { get; set; }
+        public string? KetQuaKiemTra { get; set; }
+        public string? LoaiNgoaiLeNhanTra { get; set; }
+        public string? LyDoNgoaiLeNhanTra { get; set; }
+    }
+
+    private sealed class NhanLaiApi
+    {
+        public BienBanNhanTra? Receipt { get; set; }
+        public List<NhanLaiChiTietApi> ChiTiet { get; set; } = new();
+    }
+
+    /// <summary>
+    /// Biên bản nhận trả qua GET /api/hop-dong/{id}/nhan-lai: giờ thực nhận, lý do ghi nhận muộn, lịch sử sửa giờ,
+    /// lần kiểm tra và kết quả kiểm tra / ngoại lệ của từng máy. Chưa nhận lại máy thì API trả 404 (null).
+    /// </summary>
+    private async Task<BienBanNhanTra?> DocNhanTraAsync(string maHopDong, List<ChiTietHopDong> chiTiet)
+    {
+        var nl = await Api.TimAsync<NhanLaiApi>($"api/hop-dong/{Uri.EscapeDataString(maHopDong)}/nhan-lai");
+        if (nl?.Receipt == null) return null;
+        foreach (var x in nl.ChiTiet)
+        {
+            var ct = chiTiet.FirstOrDefault(c => c.MaChiTietHopDong == x.MaChiTietHopDong);
+            if (ct == null) continue;
+            ct.MaBienBanNhanTra = ct.NgayNhanThucTe != null ? nl.Receipt.Id : null;
+            ct.ThieuPhuKien = x.ThieuPhuKien;
+            ct.TinhTrangPhuKien = x.TinhTrangPhuKien;
+            ct.KetQuaKiemTra = x.KetQuaKiemTra;
+            ct.LoaiNgoaiLeNhanTra = x.LoaiNgoaiLeNhanTra;
+            ct.LyDoNgoaiLeNhanTra = x.LyDoNgoaiLeNhanTra;
+        }
+        return nl.Receipt;
+    }
+
+    private sealed class SoLanKhongDenApi { public int SoLanKhongDen { get; set; } }
+
+    private async Task<int> SoLanKhongDenAsync(string maKhachThue)
+    {
+        try { return (await Api.GetAsync<SoLanKhongDenApi>($"api/khach-hang/{Uri.EscapeDataString(maKhachThue)}/so-lan-khong-den")).SoLanKhongDen; }
+        catch (ApiException ex) when (!ex.HetPhien) { return 0; }
     }
 }

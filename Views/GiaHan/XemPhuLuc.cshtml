@@ -1,0 +1,84 @@
+@model RentalCamera.Models.PhuLuc
+@{
+    // Trang in riêng, không dùng khung quản trị. Nội dung theo đúng mẫu PDF phụ lục của app khách hàng.
+    Layout = null;
+    var noiDung = ViewBag.NoiDung as RentalCamera.Controllers.NoiDungPhuLuc;
+    var vi = System.Globalization.CultureInfo.GetCultureInfo("vi-VN");
+    string Gio(DateTime t) => t.ToString("HH:mm 'ngày' dd/MM/yyyy");
+    DateTime Vn(DateTime utc) => DateTime.SpecifyKind(utc, DateTimeKind.Utc).ToLocalTime();
+    var ngayLap = Vn(Model.NgayLap);
+    var truoc = Model.HieuLucTu;
+    var thanhToan = string.IsNullOrWhiteSpace(noiDung?.ThanhToan) ? "Quyết toán khi trả máy" : noiDung!.ThanhToan!.Trim();
+    var daKy = !string.IsNullOrEmpty(Model.MaBamTepPdf);
+}
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Phụ lục @Model.MaPhuLuc</title>
+    <style>
+        body { background: #e9ecef; margin: 0; font-family: "Times New Roman", Times, serif; color: #000; }
+        .thanh { position: sticky; top: 0; background: #fff; border-bottom: 1px solid #ccc; padding: 10px 16px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-family: system-ui, sans-serif; font-size: 14px; }
+        .thanh .ghi-chu { color: #92400e; background: #fef3c7; border-radius: 6px; padding: 4px 8px; }
+        .thanh a, .thanh button { border: 1px solid #0d6efd; color: #0d6efd; background: #fff; border-radius: 6px; padding: 5px 10px; text-decoration: none; cursor: pointer; font-size: 14px; }
+        .trang { width: 210mm; max-width: calc(100% - 32px); min-height: 297mm; margin: 16px auto; background: #fff; padding: 36pt 44pt; box-sizing: border-box; font-size: 12pt; line-height: 1.5; box-shadow: 0 2px 8px rgba(0,0,0,.15); }
+        .giua { text-align: center; }
+        .dam { font-weight: bold; }
+        h1 { font-size: 15pt; margin: 12pt 0 6pt; text-align: center; }
+        h2 { font-size: 12pt; margin: 10pt 0 5pt; }
+        p { margin: 0 0 4pt; text-align: justify; }
+        .ky { display: flex; gap: 20pt; margin-top: 14pt; }
+        .ky > div { flex: 1; text-align: center; }
+        .ky small { font-size: 11pt; display: block; }
+        @@media print { body { background: #fff; } .thanh { display: none; } .trang { margin: 0; box-shadow: none; width: auto; min-height: 0; } @@page { size: A4; margin: 0; } }
+    </style>
+</head>
+<body>
+    <div class="thanh">
+        <a href="@Url.Action("Details", new { id = Model.MaPhuLuc })">← Quay lại</a>
+        <button type="button" onclick="window.print()">In / Lưu PDF</button>
+        @if (daKy)
+        {
+            <a href="@Url.Action("TepPdf", new { id = Model.MaPhuLuc })" target="_blank" rel="noopener">Mở PDF khách đã ký</a>
+        }
+        else
+        {
+            <span class="ghi-chu">Bản xem trước, chưa phải tệp khách đã ký. App khách hàng tải PDF lên khi khách bắt đầu ký phụ lục.</span>
+        }
+    </div>
+
+    <div class="trang">
+        <div class="giua dam">CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</div>
+        <div class="giua">Độc lập – Tự do – Hạnh phúc</div>
+        <h1>PHỤ LỤC GIA HẠN<br>HỢP ĐỒNG THUÊ THIẾT BỊ</h1>
+        <div class="giua">Số phụ lục: @Model.MaPhuLuc</div>
+        <div class="giua">Kèm theo Hợp đồng số: @Model.MaHopDong</div>
+        <div class="giua">Ngày lập: @ngayLap.ToString("dd/MM/yyyy")</div>
+        <p style="margin-top:12pt">Căn cứ Hợp đồng thuê thiết bị số @Model.MaHopDong đã giao kết giữa Bên thuê (Bên A) và Bên cho thuê (Bên B), hai bên thống nhất điều chỉnh thời hạn thuê và chi phí gia hạn như sau:</p>
+
+        <h2>Điều 1. Điều chỉnh thời hạn thuê</h2>
+        <p>1. Thời hạn trả thiết bị trước gia hạn: @(truoc.HasValue ? Gio(truoc.Value) : "—").</p>
+        <p>2. Thời hạn trả thiết bị sau gia hạn: @Gio(Model.ThoiHanTraMoi).</p>
+        <p>3. Thời gian gia hạn theo thỏa thuận: @(noiDung?.SoNgay?.ToString("N0", vi) ?? "—") ngày. Các mốc thời gian nêu trong phụ lục được xác định theo giờ Việt Nam.</p>
+
+        <h2>Điều 2. Chi phí gia hạn và thanh toán</h2>
+        <p>1. Tổng chi phí gia hạn phát sinh: @Model.ChiPhiPhatSinh.ToString("N0", vi) ₫ (đồng Việt Nam).</p>
+        <p>2. Bên A có trách nhiệm thanh toán chi phí gia hạn theo thỏa thuận: @thanhToan. Phương thức thực hiện theo hợp đồng gốc.</p>
+        <p>3. Phụ lục này không điều chỉnh tiền đặt cọc hoặc các khoản tài chính khác của hợp đồng gốc khi không có thỏa thuận điều chỉnh riêng.</p>
+
+        <h2>Điều 3. Hiệu lực và điều khoản chung</h2>
+        <p>1. Phụ lục này là bộ phận không tách rời của hợp đồng thuê gốc. Các nội dung không được sửa đổi tại phụ lục tiếp tục được thực hiện theo hợp đồng gốc.</p>
+        <p>2. Phụ lục có hiệu lực khi các bên hoàn tất thủ tục ký và xác nhận hợp lệ theo phương thức đã thỏa thuận.</p>
+
+        <div class="ky">
+            <div><div class="dam">BÊN THUÊ (BÊN A)</div><small>(Ký hoặc xác nhận theo thỏa thuận)</small>
+                @if (Model.KyLucUtc.HasValue) { <small style="margin-top:28pt">Đã ký lúc:<br>@Gio(Vn(Model.KyLucUtc.Value)) (giờ Việt Nam)</small> }
+            </div>
+            <div><div class="dam">BÊN CHO THUÊ (BÊN B)</div><small>(Ký hoặc xác nhận theo thỏa thuận)</small>
+                @if (Model.DuyetLucUtc.HasValue) { <small style="margin-top:28pt">Thời điểm chấp thuận gia hạn:<br>@Gio(Vn(Model.DuyetLucUtc.Value)) (giờ Việt Nam)</small> }
+            </div>
+        </div>
+    </div>
+</body>
+</html>

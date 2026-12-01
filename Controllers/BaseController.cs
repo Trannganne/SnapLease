@@ -1,8 +1,7 @@
-using Microsoft.AspNetCore.Mvc;
+﻿using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
-using Microsoft.EntityFrameworkCore;
 using System.Text.RegularExpressions;
-using RentalCamera.Data;
+using RentalCamera.Services;
 using RentalCamera.ViewModels;
 
 namespace RentalCamera.Controllers;
@@ -57,33 +56,27 @@ public abstract class BaseController : Controller
 
         IsAdmin = role == "ADMIN";
 
-        // Xác định chi nhánh của nhân viên (đọc mỗi request để admin đổi chi nhánh là có hiệu lực ngay)
-        var accountId = HttpContext.Session.GetString("AccountId");
-        var db = HttpContext.RequestServices.GetRequiredService<RentalCameraDbContext>();
-
-        // Tài khoản bị khóa (Admin hoặc Nhân viên) mất quyền ngay, không chờ hết phiên đăng nhập
-        var accountActive = !string.IsNullOrWhiteSpace(accountId) &&
-            await db.TaiKhoan.AsNoTracking()
-                .AnyAsync(x => x.MaTaiKhoan == accountId && x.TrangThai == "HOAT_DONG");
-        if (!accountActive)
+        // Kiểm tra lại tài khoản qua API /api/auth/me (không đọc CSDL). Backend từ chối token khi tài khoản
+        // bị khóa, nhân viên nghỉ việc hoặc vừa đổi mật khẩu, nên người đó mất quyền ngay.
+        // Kết quả được nhớ 60 giây để mỗi lần mở trang không phải gọi lại.
+        var staff = await KiemTraPhienAsync();
+        if (staff == null)
         {
             HttpContext.Session.Clear();
-            context.Result = KhongCoQuyen("Tài khoản đã bị khóa hoặc không còn hiệu lực.");
+            context.Result = YeuCauDangNhapLai("Tài khoản đã bị khóa, đổi mật khẩu hoặc phiên đăng nhập hết hạn. Vui lòng đăng nhập lại.");
+            return;
+        }
+        if (staff.Value.LoiKetNoi != null)
+        {
+            context.Result = LoiHeThong(staff.Value.LoiKetNoi);
             return;
         }
 
-        var staff = string.IsNullOrWhiteSpace(accountId)
-            ? null
-            : await db.NhanVien.AsNoTracking()
-                .Where(x => x.MaTaiKhoan == accountId && x.TrangThai == "HOAT_DONG")
-                .Select(x => new { x.MaNhanVien, x.MaCuaHang })
-                .FirstOrDefaultAsync();
-
-        MaNhanVienDangNhap = staff?.MaNhanVien;
+        MaNhanVienDangNhap = staff.Value.MaNhanVien;
 
         if (!IsAdmin)
         {
-            if (staff is null)
+            if (string.IsNullOrWhiteSpace(staff.Value.MaCuaHang))
             {
                 // Nhân viên nghỉ việc / chưa gắn hồ sơ: không cho vào trang quản trị
                 HttpContext.Session.Clear();
@@ -91,7 +84,7 @@ public abstract class BaseController : Controller
                     "Tài khoản nhân viên chưa được gắn chi nhánh hoặc đã nghỉ việc.");
                 return;
             }
-            MaCuaHangNhanVien = staff.MaCuaHang;
+            MaCuaHangNhanVien = staff.Value.MaCuaHang;
         }
 
         ViewBag.User = user;
@@ -103,6 +96,70 @@ public abstract class BaseController : Controller
     }
 
     protected virtual string[] GetAllowedRoles() => new[] { "ADMIN", "NHAN_VIEN" };
+
+    /// <summary>Lớp gọi API Backend bằng token của người đang đăng nhập.</summary>
+    protected BackendApi Api => HttpContext.RequestServices.GetRequiredService<BackendApi>();
+
+    private sealed record ThongTinToi(string? MaTaiKhoan, string? VaiTro, string? MaNhanVien, string? MaCuaHang);
+
+    /// <summary>null = phiên không còn hiệu lực; LoiKetNoi khác null = không gọi được Backend.</summary>
+    private async Task<(string? MaNhanVien, string? MaCuaHang, string? LoiKetNoi)?> KiemTraPhienAsync()
+    {
+        var s = HttpContext.Session;
+        if (long.TryParse(s.GetString("MeLuc"), out var luc) &&
+            DateTimeOffset.UtcNow.ToUnixTimeSeconds() - luc < 60)
+            return (s.GetString("MaNhanVien"), s.GetString("MaCuaHang"), null);
+        try
+        {
+            var me = await Api.GetAsync<ThongTinToi>("api/auth/me");
+            if (!string.Equals(me.VaiTro, s.GetString("Role"), StringComparison.OrdinalIgnoreCase)) return null;
+            s.SetString("MaNhanVien", me.MaNhanVien ?? "");
+            s.SetString("MaCuaHang", me.MaCuaHang ?? "");
+            s.SetString("MeLuc", DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString());
+            return (me.MaNhanVien, me.MaCuaHang, null);
+        }
+        catch (ApiException ex) when (ex.HetPhien || ex.Status == System.Net.HttpStatusCode.Forbidden)
+        {
+            return null;
+        }
+        catch (ApiException ex)
+        {
+            return (null, null, ex.Message);
+        }
+    }
+
+    /// <summary>Danh sách chi nhánh qua API: Admin thấy mọi chi nhánh, nhân viên chỉ chi nhánh của mình.</summary>
+    protected async Task<List<RentalCamera.Models.CuaHang>> LayChiNhanhAsync()
+    {
+        if (IsAdmin)
+            return (await Api.GetAsync<List<ApiDto.CuaHangApi>>("api/cua-hang/quan-ly"))
+                .Select(x => x.ToEntity()).ToList();
+        if (string.IsNullOrWhiteSpace(MaCuaHangNhanVien)) return new();
+        var mine = await Api.GetAsync<ApiDto.CuaHangApi>($"api/cua-hang/{Uri.EscapeDataString(MaCuaHangNhanVien)}");
+        return new() { mine.ToEntity() };
+    }
+
+    /// <summary>Trang báo lỗi khi không gọi được Backend (máy chủ tắt, ngrok ngắt...).</summary>
+    protected IActionResult LoiHeThong(string message)
+    {
+        if (Request.Headers["Sec-Fetch-Dest"] == "empty") return StatusCode(503, message);
+        var view = View("~/Views/Shared/Loi.cshtml", new LoiVM(503, message));
+        view.StatusCode = 503;
+        return view;
+    }
+
+    /// <summary>Xử lý chung lỗi API khi mở trang: hết phiên thì về đăng nhập, còn lại hiện trang lỗi.</summary>
+    protected IActionResult LoiApi(ApiException ex)
+    {
+        if (ex.HetPhien)
+        {
+            HttpContext.Session.Clear();
+            return YeuCauDangNhapLai("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
+        }
+        if (ex.Status == System.Net.HttpStatusCode.Forbidden) return KhongCoQuyen(ex.Message);
+        if (ex.Status == System.Net.HttpStatusCode.NotFound) return NotFound();
+        return LoiHeThong(ex.Message);
+    }
 
     /// <summary>Trang thường chuyển về đăng nhập; yêu cầu nền (fetch) nhận 401 để JavaScript báo lỗi đúng.</summary>
     private IActionResult YeuCauDangNhapLai(string? message)

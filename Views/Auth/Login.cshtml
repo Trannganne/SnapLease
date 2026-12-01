@@ -8,11 +8,12 @@
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" />
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;600;700;800;900&display=swap" />
     <link rel="stylesheet" href="~/css/snaplease-login-studio.css" asp-append-version="true" />
+    <link rel="icon" type="image/png" href="~/images/snaplease-icon.png" />
 </head>
 <body>
     <main class="login-stage">
         <section class="brand-side" aria-label="Giới thiệu SnapLease">
-            <div class="brand-logo"><span class="brand-icon"><i class="bi bi-camera-fill"></i></span><span><strong>Snap<span>Lease</span></strong><small>Quản trị thiết bị nhiếp ảnh</small></span></div>
+            <div class="brand-logo"><span class="brand-icon sl-logo-tile"><img src="~/images/snaplease-icon.png" alt=""></span><span><strong class="sl-logo-word">SNAP<span>LEASE</span></strong><small>Đặt máy ảnh, dễ dàng, nhanh chóng</small></span></div>
             <div class="brand-content">
                 <div class="eyebrow">GIẢI PHÁP QUẢN LÝ THIẾT BỊ NHIẾP ẢNH</div>
                 <h1>KẾT NỐI Ý TƯỞNG<br/><em>NÂNG TẦM KHUNG HÌNH</em></h1>
@@ -28,12 +29,13 @@
         </section>
         <section class="form-side" aria-label="Đăng nhập quản trị">
             <div class="login-card">
-                <div class="card-logo"><span class="brand-icon"><i class="bi bi-camera-fill"></i></span><span><strong>Snap<span>Lease</span></strong><small>Quản trị thiết bị nhiếp ảnh</small></span></div>
+                <div class="card-logo"><img class="sl-logo-full" src="~/images/snaplease-logo.png" alt="SnapLease - Đặt máy ảnh, dễ dàng, nhanh chóng"></div>
                 <h2>Chào mừng trở lại</h2>
                 <p class="subheading">Đăng nhập để tiếp tục quản lý hệ thống</p>
                 <form method="post">
                     @Html.AntiForgeryToken()
                     @if (ViewBag.Error != null) { <div class="login-error" role="alert">@ViewBag.Error</div> }
+                    @if (ViewBag.Ok != null) { <div class="login-ok" role="status">@ViewBag.Ok</div> }
                     <label for="username">Email hoặc tên đăng nhập</label>
                     <div class="field"><i class="bi bi-envelope"></i><input id="username" name="username" autocomplete="username" placeholder="Nhập email hoặc tên đăng nhập" required /></div>
                     <label for="password">Mật khẩu</label>

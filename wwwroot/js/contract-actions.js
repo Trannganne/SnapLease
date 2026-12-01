@@ -449,7 +449,8 @@
 
     async function renderSettlement() {
         const root = document.getElementById('contract-settlement');
-        if (!root) return;
+        // Hợp đồng đã hủy: trang đã hiện đối soát hủy (phí hủy), không có quyết toán
+        if (!root || root.dataset.cancelled === '1') return;
         if (!['CHO_HOAN_TRA', 'HOAN_THANH'].includes(data.trangThai)) {
             root.replaceChildren(el('p', { class: 'muted mb-0', text: 'Quyết toán thực hiện sau khi đã nhận lại đủ thiết bị.' }));
             return;
@@ -530,71 +531,80 @@
         return button;
     }
 
+    // Ảnh biên bản chia theo từng thiết bị: mỗi máy có ảnh và nút tải riêng.
+    // Trước đây dùng chung một ô chọn thiết bị (mặc định máy đầu tiên) nên dễ gắn ảnh máy ảnh vào thẻ nhớ.
     function renderPhotos(root, index) {
         const kinds = root.dataset.photoUpload.split(',');
         const photos = data.anh.filter(p => kinds.includes(p.loai));
         const deleteBox = message();
-        const gallery = photos.length
-            ? el('div', { class: 'd-flex flex-wrap gap-2 mb-3' }, photos.map(p => {
-                const device = data.thietBi.find(x => x.maChiTiet === p.maChiTiet);
-                return el('div', { class: 'sl-photo-tile' },
-                    el('a', { href: p.url, target: '_blank', rel: 'noopener', title: `${photoNames[p.loai]} · ${device?.maThietBi || ''}${p.moTa ? ' · ' + p.moTa : ''}` },
-                        el('img', { src: p.url, alt: `Ảnh ${photoNames[p.loai]} của ${device?.maThietBi || 'thiết bị'}`, loading: 'lazy', 'data-no-fallback': 'true', style: 'width:84px;height:84px;object-fit:cover;border-radius:8px' })),
-                    p.coTheXoa ? deletePhotoButton(p, device, root, deleteBox) : null);
-            }))
-            : el('p', { class: 'muted', text: 'Chưa có ảnh biên bản.' });
+        const panel = root.closest('[data-panel]')?.dataset.panel || 'overview';
+        const tile = (p, device) => el('div', { class: 'sl-photo-tile' },
+            el('a', { href: p.url, target: '_blank', rel: 'noopener', title: `${photoNames[p.loai]} · ${device?.maThietBi || ''}${p.moTa ? ' · ' + p.moTa : ''}` },
+                el('img', { src: p.url, alt: `Ảnh ${photoNames[p.loai]} của ${device?.maThietBi || 'thiết bị'}`, loading: 'lazy', 'data-no-fallback': 'true', style: 'width:84px;height:84px;object-fit:cover;border-radius:8px' })),
+            kinds.length > 1 ? el('small', { class: 'd-block text-center muted', text: photoNames[p.loai] }) : null,
+            p.coTheXoa ? deletePhotoButton(p, device, root, deleteBox) : null);
 
         if (!data.thietBi.length) {
-            root.replaceChildren(gallery, el('p', { class: 'muted mb-0', text: 'Cần phân bổ thiết bị trước khi tải ảnh.' }));
+            root.replaceChildren(
+                photos.length ? el('div', { class: 'd-flex flex-wrap gap-2 mb-3' }, photos.map(p => tile(p, null))) : el('p', { class: 'muted', text: 'Chưa có ảnh biên bản.' }),
+                el('p', { class: 'muted mb-0', text: 'Cần phân bổ thiết bị trước khi tải ảnh.' }));
             return;
         }
 
-        const box = message();
-        const idOf = name => `photo-${index}-${name}`;
-        const device = el('select', { class: 'form-select', id: idOf('device') },
-            data.thietBi.map(item => el('option', { value: item.maChiTiet, text: `${item.maThietBi} · ${item.serial}` })));
-        // Tab bàn giao chỉ có một loại ảnh nên không cần chọn; tab nhận trả vẫn chọn Nhận lại hoặc Hư hỏng
-        const kind = el('select', { class: 'form-select', id: idOf('kind'), 'aria-label': 'Ảnh nhận lại hay hư hỏng' },
-            kinds.map(k => el('option', { value: k, text: photoNames[k] })));
-        const file = el('input', { type: 'file', class: 'form-control', id: idOf('file'), accept: 'image/jpeg,image/png,image/webp', multiple: true });
-        const note = choiceSelect('Mô tả ảnh', GOI_Y.moTaAnh, '', '-- Không bắt buộc --', 'form-select', idOf('note'));
-        const button = el('button', { type: 'button', class: 'btn btn-outline-primary', text: 'Tải ảnh lên' });
-        const field = (label, input, col) => el('div', { class: col },
-            el('label', { class: 'form-label', htmlFor: input.id, text: label }), input);
+        const token = page.querySelector('input[name="__RequestVerificationToken"]').value;
+        const groups = data.thietBi.map((item, i) => {
+            const own = photos.filter(p => p.maChiTiet === item.maChiTiet);
+            const box = message();
+            const idOf = name => `photo-${index}-${i}-${name}`;
+            const kind = el('select', { class: 'form-select form-select-sm', id: idOf('kind'), 'aria-label': `Loại ảnh của ${item.maThietBi}` },
+                kinds.map(k => el('option', { value: k, text: photoNames[k] })));
+            const file = el('input', { type: 'file', class: 'form-control form-control-sm', id: idOf('file'), accept: 'image/jpeg,image/png,image/webp', multiple: true, 'aria-label': `Chọn ảnh cho ${item.maThietBi}` });
+            const note = choiceSelect('Mô tả ảnh', GOI_Y.moTaAnh, '', '-- Mô tả (không bắt buộc) --', 'form-select form-select-sm', idOf('note'));
+            const button = el('button', { type: 'button', class: 'btn btn-sm btn-outline-primary', text: 'Tải ảnh lên' });
 
-        button.addEventListener('click', () => {
-            const images = [...file.files];
-            if (!images.length) return showMessage(box, 'Vui lòng chọn ảnh.', false);
-            if (images.length > 10) return showMessage(box, 'Chỉ tải tối đa 10 ảnh mỗi lần.', false);
-            if (images.some(image => !['image/jpeg', 'image/png', 'image/webp'].includes(image.type) || image.size > 10000000)) {
-                return showMessage(box, 'Chỉ nhận ảnh JPG, PNG, WEBP không quá 10 MB.', false);
-            }
-            const token = page.querySelector('input[name="__RequestVerificationToken"]').value;
-            submit(button, box, `Tải ${images.length} ảnh biên bản lên?`, async () => {
-                for (const image of images) {
-                    const form = new FormData();
-                    form.append('__RequestVerificationToken', token);
-                    form.append('detailId', device.value);
-                    form.append('loai', kind.value);
-                    form.append('moTa', note.value.trim());
-                    form.append('anh', image);
-                    const response = await fetch(page.dataset.upload, { method: 'POST', body: form });
-                    if (response.ok) continue;
-                    let error = null;
-                    try { error = (await response.json()).loi; } catch { error = null; }
-                    throw new Error(error || `Không tải được ảnh ${image.name}. Vui lòng thử lại.`);
+            button.addEventListener('click', () => {
+                const images = [...file.files];
+                if (!images.length) return showMessage(box, 'Vui lòng chọn ảnh.', false);
+                if (images.length > 10) return showMessage(box, 'Chỉ tải tối đa 10 ảnh mỗi lần.', false);
+                if (images.some(image => !['image/jpeg', 'image/png', 'image/webp'].includes(image.type) || image.size > 10000000)) {
+                    return showMessage(box, 'Chỉ nhận ảnh JPG, PNG, WEBP không quá 10 MB.', false);
                 }
-            }, `Đã tải ${images.length} ảnh biên bản.`, root.closest('[data-panel]')?.dataset.panel || 'overview');
+                submit(button, box, `Tải ${images.length} ảnh ${photoNames[kind.value].toLowerCase()} cho ${item.ten} (${item.serial || item.maThietBi})?`, async () => {
+                    for (const image of images) {
+                        const form = new FormData();
+                        form.append('__RequestVerificationToken', token);
+                        form.append('detailId', item.maChiTiet);
+                        form.append('loai', kind.value);
+                        form.append('moTa', note.value.trim());
+                        form.append('anh', image);
+                        const response = await fetch(page.dataset.upload, { method: 'POST', body: form });
+                        if (response.ok) continue;
+                        let error = null;
+                        try { error = (await response.json()).loi; } catch { error = null; }
+                        throw new Error(error || `Không tải được ảnh ${image.name}. Vui lòng thử lại.`);
+                    }
+                }, `Đã tải ${images.length} ảnh cho ${item.maThietBi}.`, panel);
+            });
+
+            return el('div', { class: 'sl-photo-device border rounded-3 p-2 mb-2' },
+                el('div', { class: 'd-flex justify-content-between align-items-center gap-2 mb-2' },
+                    el('strong', { text: `${item.ten}` }),
+                    el('small', { class: 'muted', text: `${item.maThietBi}${item.serial ? ' · ' + item.serial : ''} · ${own.length} ảnh` })),
+                own.length
+                    ? el('div', { class: 'd-flex flex-wrap gap-2 mb-2' }, own.map(p => tile(p, item)))
+                    : el('p', { class: 'muted small mb-2', text: 'Chưa có ảnh cho thiết bị này.' }),
+                el('div', { class: 'd-flex flex-wrap gap-2 align-items-center' },
+                    kinds.length > 1 ? el('div', { style: 'flex:0 0 130px' }, kind) : null,
+                    el('div', { style: 'flex:1 1 180px;min-width:0' }, file),
+                    el('div', { style: 'flex:1 1 160px;min-width:0' }, note),
+                    button),
+                box);
         });
 
-        root.replaceChildren(gallery, deleteBox,
-            el('div', { class: 'row g-2' },
-                field('Thiết bị', device, kinds.length > 1 ? 'col-md-6' : 'col-12'),
-                kinds.length > 1 ? el('div', { class: 'col-md-6 align-self-end' }, kind) : null,
-                field('Ảnh (JPG, PNG, WEBP, tối đa 10 MB)', file, 'col-12'),
-                field('Mô tả (không bắt buộc)', note, 'col-12')),
-            el('div', { class: 'mt-2' }, button),
-            box);
+        // Ảnh gắn với chi tiết không còn trong danh sách thiết bị (nếu có) vẫn hiện để không bị mất
+        const orphan = photos.filter(p => !data.thietBi.some(x => x.maChiTiet === p.maChiTiet));
+        root.replaceChildren(deleteBox, ...groups,
+            orphan.length ? el('div', { class: 'd-flex flex-wrap gap-2' }, orphan.map(p => tile(p, null))) : document.createTextNode(''));
     }
 
     /* ---------- Hủy hợp đồng và xác nhận khách không đến (trước khi bàn giao) ---------- */

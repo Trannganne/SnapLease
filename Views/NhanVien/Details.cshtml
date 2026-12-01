@@ -16,6 +16,10 @@
 
     var isActive = Model.TrangThai == "HOAT_DONG";
 
+    var taiKhoan = ViewBag.TaiKhoan as TaiKhoan;
+    var laChinhMinh = ViewBag.LaChinhMinh as bool? ?? false;
+    var taiKhoanBiKhoa = taiKhoan != null && taiKhoan.TrangThai != "HOAT_DONG";
+
     var initials = string.IsNullOrWhiteSpace(Model.HoTen)
         ? "NV"
         : string.Join("", Model.HoTen.Trim()
@@ -386,6 +390,41 @@
         background: #edf4fd;
     }
 
+    /* TÀI KHOẢN ĐĂNG NHẬP */
+
+    .ed-account {
+        display: grid;
+        grid-template-columns: 1fr 1fr auto;
+        align-items: center;
+        gap: 12px 25px;
+    }
+
+    .ed-account-note {
+        font-size: 12px;
+        color: #8494ad;
+    }
+
+    .ed-status.locked {
+        background: #ffe4e4;
+        color: #d13030;
+    }
+
+    .ed-btn-danger {
+        color: #d13030;
+        border-color: #f3c4c4;
+    }
+
+    .ed-btn-danger:hover {
+        background: #fff0f0;
+        color: #b71c1c;
+    }
+
+    @@media (max-width: 900px) {
+        .ed-account {
+            grid-template-columns: 1fr;
+        }
+    }
+
     /* RESPONSIVE */
 
     @@media (max-width: 1050px) {
@@ -580,6 +619,62 @@
 
     </div>
 
+    <!-- TÀI KHOẢN ĐĂNG NHẬP -->
+    <div class="ed-card ed-section">
+
+        <h3 class="ed-section-title">
+            <i class="bi bi-shield-lock"></i>
+            TÀI KHOẢN ĐĂNG NHẬP
+        </h3>
+
+        @if (taiKhoan == null)
+        {
+            <p class="text-muted mb-0">Nhân viên này chưa có tài khoản đăng nhập.</p>
+        }
+        else
+        {
+            <div class="ed-account">
+                <div class="ed-info-row">
+                    <span class="ed-info-label">Tên đăng nhập</span>
+                    <span class="ed-info-value">@taiKhoan.TenDangNhap</span>
+                </div>
+                <div class="ed-info-row">
+                    <span class="ed-info-label">Trạng thái tài khoản</span>
+                    <span class="ed-info-value">
+                        <span class="ed-status @(taiKhoanBiKhoa ? "locked" : "")">
+                            @(taiKhoanBiKhoa ? "ĐÃ KHÓA" : "ĐANG HOẠT ĐỘNG")
+                        </span>
+                    </span>
+                </div>
+                <div class="ed-account-action">
+                    @if (laChinhMinh)
+                    {
+                        <span class="ed-account-note">Đây là tài khoản bạn đang dùng, không thể tự khóa.</span>
+                    }
+                    else if (taiKhoanBiKhoa)
+                    {
+                        <form asp-controller="NhanVien" asp-action="TrangThaiTaiKhoan" asp-route-id="@Model.MaNhanVien" method="post"
+                              data-confirm="Mở khóa tài khoản @taiKhoan.TenDangNhap? Nhân viên sẽ đăng nhập lại được.">
+                            @Html.AntiForgeryToken()
+                            <input type="hidden" name="trangThai" value="HOAT_DONG" />
+                            <button type="submit" class="ed-btn"><i class="bi bi-unlock"></i> Mở khóa tài khoản</button>
+                        </form>
+                    }
+                    else
+                    {
+                        <button type="button" class="ed-btn ed-btn-danger" data-bs-toggle="modal" data-bs-target="#lockAccountModal">
+                            <i class="bi bi-lock"></i> Khóa tài khoản
+                        </button>
+                    }
+                </div>
+            </div>
+            <p class="ed-account-note mt-2 mb-0">
+                Khóa tài khoản khi nhân viên nghỉ việc hoặc không còn được phép truy cập. Nhân viên bị đăng xuất ngay và không đăng nhập lại được cho đến khi mở khóa.
+            </p>
+        }
+
+    </div>
+
     <!-- LỊCH SỬ HỢP ĐỒNG -->
     <div class="ed-card ed-section">
 
@@ -681,7 +776,9 @@
                             <td colspan="6"
                                 class="text-center text-muted py-4">
 
-                                Nhân viên chưa có hợp đồng liên quan.
+                                @(ViewBag.ChuaCoApiHopDong == true
+                                    ? "Chưa xem được: Backend chưa có API danh sách hợp đồng theo nhân viên."
+                                    : "Nhân viên chưa có hợp đồng liên quan.")
 
                             </td>
                         </tr>
@@ -696,6 +793,50 @@
     </div>
 
 </div>
+
+@if (taiKhoan != null && !taiKhoanBiKhoa && !laChinhMinh)
+{
+<!-- POPUP KHÓA TÀI KHOẢN -->
+<div class="modal fade ed-modal" id="lockAccountModal" tabindex="-1" aria-labelledby="lockAccountModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div class="d-flex align-items-center gap-3">
+                    <div class="ed-modal-icon"><i class="bi bi-lock"></i></div>
+                    <div>
+                        <h5 class="modal-title" id="lockAccountModalLabel">Khóa tài khoản</h5>
+                        <p class="small text-muted mb-0">@taiKhoan.TenDangNhap · @Model.HoTen</p>
+                    </div>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button>
+            </div>
+            <form asp-controller="NhanVien" asp-action="TrangThaiTaiKhoan" asp-route-id="@Model.MaNhanVien" method="post">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="trangThai" value="TAM_KHOA" />
+                <div class="modal-body">
+                    <div class="ed-field">
+                        <label for="lock-reason">Lý do khóa <span class="text-danger">*</span></label>
+                        <select id="lock-reason-pick" class="form-select mb-2" aria-label="Chọn lý do có sẵn"
+                                onchange="if(this.value){document.getElementById('lock-reason').value=this.value;}">
+                            <option value="">Chọn lý do có sẵn…</option>
+                            <option>Nhân viên nghỉ việc.</option>
+                            <option>Nhân viên không còn được phép truy cập hệ thống.</option>
+                            <option>Nghi ngờ lộ mật khẩu, tạm khóa để kiểm tra.</option>
+                        </select>
+                        <textarea id="lock-reason" name="lyDo" class="form-control" rows="3" maxlength="500" required
+                                  placeholder="Nhập lý do khóa tài khoản"></textarea>
+                    </div>
+                    <p class="ed-account-note mt-3 mb-0">Nhân viên sẽ bị đăng xuất ngay trên web và ứng dụng.</p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="ed-btn" data-bs-dismiss="modal">Hủy</button>
+                    <button type="submit" class="ed-btn ed-btn-primary"><i class="bi bi-lock"></i> Khóa tài khoản</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+}
 
 <!-- POPUP CHỈNH SỬA NHÂN VIÊN -->
 <div class="modal fade ed-modal"

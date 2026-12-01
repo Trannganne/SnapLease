@@ -39,13 +39,21 @@
             </p>
         </div>
 
-        <a asp-action="Index"
-           class="btn btn-outline-primary">
+        <div class="d-flex gap-2">
+            <a asp-controller="TinNhan" asp-action="Index" asp-route-khach="@Model.MaKhachThue"
+               class="btn btn-primary">
+                <i class="bi bi-chat-dots"></i>
+                Nhắn tin
+            </a>
 
-            <i class="bi bi-arrow-left"></i>
-            Danh sách
+            <a asp-action="Index"
+               class="btn btn-outline-primary">
 
-        </a>
+                <i class="bi bi-arrow-left"></i>
+                Danh sách
+
+            </a>
+        </div>
 
     </div>
 
@@ -244,6 +252,87 @@
                 }
             </section>
 
+            <!-- KHÔNG ĐẾN NHẬN MÁY (NO-SHOW) -->
+            @{
+                var khongDen = ViewBag.KhongDen as List<RentalCamera.Controllers.KhachHangController.LanKhongDen> ?? new();
+                var soLanKD = khongDen.Count;
+                var tamKhoa = ViewBag.TamKhoa as RentalCamera.Services.KhachKhongDen.TamKhoa;
+            }
+            <section class="customer-history-card" id="khong-den">
+                <div class="customer-card-header">
+                    <h3><i class="bi bi-person-x"></i> KHÔNG ĐẾN NHẬN MÁY</h3>
+                    @if (soLanKD > 0)
+                    {
+                        <partial name="_TagKhongDen" model="soLanKD" />
+                    }
+                    else
+                    {
+                        <span class="badge text-bg-success">Chưa lần nào</span>
+                    }
+                </div>
+                <p class="small text-muted mb-1">
+                    Tính các hợp đồng bị hủy vì khách không đến nhận máy trên mọi chi nhánh (không tính lần được miễn do bất khả kháng hoặc lỗi cửa hàng).
+                    Khi xác nhận không đến, hệ thống hủy hợp đồng, giữ tiền cọc theo quy định và hoàn tiền thuê đã trả.
+                </p>
+                <div class="khong-den-steps">
+                    <div class="@(soLanKD >= 1 ? "dat" : "")"><b>Lần 1 – Nhắc nhở</b>Ghi nhận, nhắc khách.</div>
+                    <div class="@(soLanKD >= 2 ? "dat" : "")"><b>Lần 2 – Cảnh báo</b>Cảnh báo khách.</div>
+                    <div class="@(soLanKD >= 3 ? "dat" : "")"><b>Lần 3 – Rủi ro cao</b>Admin xem xét lịch sử thuê.</div>
+                    <div class="@(soLanKD >= 4 ? "dat" : "")"><b>Lần 4+ – Tạm khóa</b>Khóa vài ngày, Admin xem xét mở lại.</div>
+                </div>
+
+                @if (tamKhoa != null && biKhoa)
+                {
+                    var hetHan = DateTime.Now.Date >= tamKhoa.KhoaDen;
+                    <div class="alert @(hetHan ? "alert-warning" : "alert-danger") py-2 small">
+                        <i class="bi bi-lock-fill"></i>
+                        Đang tạm khóa vì không đến nhận máy (@tamKhoa.SoLan lần), từ @tamKhoa.LucKhoa.ToString("dd/MM/yyyy") đến @tamKhoa.KhoaDen.ToString("dd/MM/yyyy").
+                        @(hetHan ? "Đã hết hạn tạm khóa – Admin xem xét và mở khóa ở mục Tài khoản đăng nhập phía trên." : "")
+                    </div>
+                }
+                else if (laAdmin && !biKhoa && trangThaiTk != null && soLanKD >= RentalCamera.Services.KhachKhongDen.NguongRuiRoCao)
+                {
+                    <form asp-action="TamKhoaKhongDen" asp-route-id="@Model.MaKhachThue" method="post" class="d-flex flex-wrap gap-2 align-items-end mb-3"
+                          data-confirm="Tạm khóa khách này? Khách bị đăng xuất, không đăng nhập và đặt thuê được cho đến khi Admin mở lại."
+                          data-confirm-danger="1">
+                        @Html.AntiForgeryToken()
+                        <div>
+                            <label class="form-label" for="so-ngay-khoa">Tạm khóa trong</label>
+                            <select id="so-ngay-khoa" name="soNgay" class="form-select">
+                                @foreach (var n in RentalCamera.Services.KhachKhongDen.SoNgayKhoa)
+                                {
+                                    if (n == 7) { <option value="@n" selected>@n ngày</option> }
+                                    else { <option value="@n">@n ngày</option> }
+                                }
+                            </select>
+                        </div>
+                        <button type="submit" class="btn btn-danger"><i class="bi bi-lock"></i> Tạm khóa khách</button>
+                        <span class="small text-muted">@(soLanKD >= RentalCamera.Services.KhachKhongDen.NguongTamKhoa ? "Khách đã không đến quá 3 lần." : "Khách ở mức rủi ro cao, Admin cân nhắc.")</span>
+                    </form>
+                }
+
+                @if (soLanKD > 0)
+                {
+                    <div class="table-responsive">
+                        <table class="table table-sm small mb-0">
+                            <thead><tr><th>Hợp đồng</th><th>Giờ hẹn nhận</th><th>Chi nhánh</th><th class="text-end">Cọc bị giữ</th><th class="text-end">Tiền thuê hoàn</th></tr></thead>
+                            <tbody>
+                                @foreach (var k in khongDen)
+                                {
+                                    <tr>
+                                        <td><a asp-controller="DonThue" asp-action="Details" asp-route-id="@k.MaHopDong"><strong>@k.MaHopDong</strong></a></td>
+                                        <td>@k.GioHen.ToString("dd/MM/yyyy HH:mm")</td>
+                                        <td>@k.MaCuaHang</td>
+                                        <td class="text-end">@k.TienCocBiGiu.ToString("N0") đ</td>
+                                        <td class="text-end">@k.TienThueHoan.ToString("N0") đ</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </section>
+
             <!-- GIẤY TỜ VÀ XÁC THỰC -->
             <section class="customer-history-card customer-identity-card" id="xac-thuc">
 
@@ -279,16 +368,16 @@
 
                         <div class="customer-identity-images">
                             <figure>
-                                <a asp-action="AnhGiayTo" asp-route-id="@g.MaGiayTo" target="_blank" rel="noopener">
-                                    <img src="@Url.Action("AnhGiayTo", new { id = g.MaGiayTo })" alt="Mặt trước @TenGiayTo(g.LoaiGiayTo)" loading="lazy" data-no-fallback="true" data-identity-image />
+                                <a asp-action="AnhGiayTo" asp-route-id="@g.MaGiayTo" asp-route-khach="@Model.MaKhachThue" target="_blank" rel="noopener">
+                                    <img src="@Url.Action("AnhGiayTo", new { id = g.MaGiayTo, khach = Model.MaKhachThue })" alt="Mặt trước @TenGiayTo(g.LoaiGiayTo)" loading="lazy" data-no-fallback="true" data-identity-image />
                                 </a>
                                 <figcaption>Mặt trước</figcaption>
                             </figure>
                             @if (!string.IsNullOrWhiteSpace(g.MatSauUrl))
                             {
                                 <figure>
-                                    <a asp-action="AnhGiayTo" asp-route-id="@g.MaGiayTo" asp-route-matSau="true" target="_blank" rel="noopener">
-                                        <img src="@Url.Action("AnhGiayTo", new { id = g.MaGiayTo, matSau = true })" alt="Mặt sau @TenGiayTo(g.LoaiGiayTo)" loading="lazy" data-no-fallback="true" data-identity-image />
+                                    <a asp-action="AnhGiayTo" asp-route-id="@g.MaGiayTo" asp-route-khach="@Model.MaKhachThue" asp-route-matSau="true" target="_blank" rel="noopener">
+                                        <img src="@Url.Action("AnhGiayTo", new { id = g.MaGiayTo, khach = Model.MaKhachThue, matSau = true })" alt="Mặt sau @TenGiayTo(g.LoaiGiayTo)" loading="lazy" data-no-fallback="true" data-identity-image />
                                     </a>
                                     <figcaption>Mặt sau</figcaption>
                                 </figure>
@@ -305,6 +394,7 @@
                             <form asp-action="XacMinhGiayTo" method="post" class="customer-identity-actions">
                                 @Html.AntiForgeryToken()
                                 <input type="hidden" name="id" value="@g.MaGiayTo" />
+                                <input type="hidden" name="khach" value="@Model.MaKhachThue" />
                                 <div class="flex-grow-1">
                                     <label class="form-label" for="ghi-chu-@g.MaGiayTo">Lý do từ chối (bắt buộc khi từ chối)</label>
                                     <select class="form-select" id="ghi-chu-@g.MaGiayTo" name="ghiChu">
@@ -394,6 +484,10 @@
                                     <span class="customer-status">
                                         @NhanHienThi.Ma(contract.TrangThai)
                                     </span>
+                                    @if ((ViewBag.HopDongKhongDen as HashSet<string>)?.Contains(contract.MaHopDong) == true)
+                                    {
+                                        <span class="tag-khong-den mt-1"><i class="bi bi-person-x"></i> Không đến</span>
+                                    }
                                 </td>
 
                                 <td>

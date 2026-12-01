@@ -1,44 +1,33 @@
-using System.Net.Http.Headers;
-using System.Net.Http.Json;
-using System.Text.Json;
-using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
-using RentalCamera.Data;
+﻿using Microsoft.AspNetCore.Mvc;
 using RentalCamera.Services;
 
 namespace RentalCamera.Controllers;
 
+/// <summary>
+/// Bảo trì thiết bị, dữ liệu hoàn toàn qua API Backend:
+/// - phiếu bảo trì: /api/bao-tri (tạo, hoàn tất)
+/// - báo hỏng: /api/thiet-bi/{id}/hu-hong (Backend chuyển máy sang Hỏng)
+/// - đổi trạng thái khác: /api/thiet-bi/{id}/trang-thai
+/// </summary>
 public class BaoTriController : BaseController
 {
-    private const int SoAnhToiDa = 10;
-
-    private readonly RentalCameraDbContext _db;
-    private readonly IHttpClientFactory _clients;
-    private readonly IWebHostEnvironment _environment;
-
-    public BaoTriController(RentalCameraDbContext db, IHttpClientFactory clients, IWebHostEnvironment environment)
-    {
-        _db = db;
-        _clients = clients;
-        _environment = environment;
-    }
-
     public async Task<IActionResult> Index()
     {
-        // PHÂN QUYỀN: nhân viên chỉ thấy thiết bị của chi nhánh mình
-        var devices = _db.ThietBi.AsNoTracking().Include(x => x.DongMay).AsQueryable();
-        if (!IsAdmin)
+        // PHÂN QUYỀN: API tự giới hạn nhân viên trong thiết bị của chi nhánh mình
+        List<RentalCamera.Models.ThietBi> allDevices;
+        List<ApiDto.LichThueApi> lich;
+        List<ApiDto.PhieuBaoTriApi> phieu;
+        try
         {
-            var store = MaCuaHangNhanVien;
-            devices = devices.Where(x => x.MaCuaHang == store);
+            allDevices = (await Api.GetAsync<List<ApiDto.ThietBiApi>>("api/thiet-bi"))
+                .Select(x => x.ToEntity()).OrderBy(x => x.MaThietBi).ToList();
+            (lich, phieu) = await BaoTriDinhKy.DocAsync(Api);
         }
-
-        var allDevices = await devices.OrderBy(x => x.MaThietBi).ToListAsync();
+        catch (ApiException ex) { return LoiApi(ex); }
         ViewBag.AllDevices = allDevices;
 
-        // Máy đủ số lần cho thuê nhưng chưa ở trạng thái bảo trì (ví dụ trả máy trước khi có quy tắc này)
-        var counts = await BaoTriDinhKy.DemSoLanThueAsync(_db, _environment.ContentRootPath,
-            allDevices.Select(x => x.MaThietBi).ToList());
+        // Máy đủ số lần cho thuê nhưng chưa ở trạng thái bảo trì
+        var counts = BaoTriDinhKy.DemSoLanThue(lich, phieu);
         ViewBag.SoLanThue = counts;
         ViewBag.DenHan = allDevices
             .Where(x => x.TrangThai is "SAN_SANG" or "DU_PHONG" &&
@@ -46,18 +35,16 @@ public class BaoTriController : BaseController
             .ToList();
 
         // Lịch sử phiếu bảo trì (API đã giới hạn theo chi nhánh của nhân viên)
-        using (var client = _clients.CreateClient("RentalCameraApi"))
-        {
-            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", HttpContext.Session.GetString("AccessToken"));
-            ViewBag.PhieuBaoTri = (await DocPhieuAsync(client, ""))?.Take(50).ToList();
-        }
+        ViewBag.PhieuBaoTri = phieu.OrderByDescending(x => x.ThoiGianTao).Take(50)
+            .Select(x => new PhieuBaoTriVM(x.MaPhieuBaoTri, x.MaThietBi, x.MaCuaHang, x.MoTaLoi, x.TrangThai,
+                x.ChiPhiThucTe, x.ThoiGianTao, x.ThoiGianHoanTat)).ToList();
 
-        return View(await devices.Where(x => x.TrangThai == "BAO_TRI" || x.TrangThai == "HONG").ToListAsync());
+        return View(allDevices.Where(x => x.TrangThai == "BAO_TRI" || x.TrangThai == "HONG").ToList());
     }
 
     [HttpPost, ValidateAntiForgeryToken]
-    [RequestSizeLimit(60_000_000)]
-    public async Task<IActionResult> SetStatus(string id, string status, string? tinhTrang, List<IFormFile>? anh)
+    public async Task<IActionResult> SetStatus(string id, string status, string? tinhTrang,
+        string? mucDo, string? moTaHuHong, decimal? chiPhiSua)
     {
         if (status is not ("BAO_TRI" or "HONG" or "SAN_SANG" or "DU_PHONG" or "NGUNG_KINH_DOANH"))
         {
@@ -65,162 +52,80 @@ public class BaoTriController : BaseController
             return RedirectToAction(nameof(Index));
         }
 
-        var device = await _db.ThietBi.AsNoTracking().FirstOrDefaultAsync(x => x.MaThietBi == id);
-        if (device == null) return NotFound();
+        ApiDto.ThietBiApi? device;
+        List<ApiDto.PhieuBaoTriApi> phieuMoDs;
+        try
+        {
+            device = await Api.TimAsync<ApiDto.ThietBiApi>($"api/thiet-bi/{Uri.EscapeDataString(id)}");
+            if (device == null) return NotFound();
+            phieuMoDs = await Api.GetAsync<List<ApiDto.PhieuBaoTriApi>>($"api/bao-tri?maThietBi={Uri.EscapeDataString(id)}");
+        }
+        catch (ApiException ex) { return LoiApi(ex); }
         if (!DuocThaoTacChiNhanh(device.MaCuaHang))
             return KhongCoQuyen("Thiết bị này thuộc chi nhánh khác.");
 
-        // Báo hỏng phải có ảnh làm bằng chứng; kiểm tra hết trước khi đổi trạng thái
-        var images = status == "HONG" ? (anh ?? new()) : new List<IFormFile>();
-        if (status == "HONG" && images.Count == 0)
+        // Báo hỏng: Backend yêu cầu mô tả và mức độ (NHE, TRUNG_BINH, NANG)
+        if (status == "HONG" && (string.IsNullOrWhiteSpace(moTaHuHong) || mucDo is not ("NHE" or "TRUNG_BINH" or "NANG")))
         {
-            TempData["Error"] = "Vui lòng tải ít nhất một ảnh tình trạng khi báo hỏng.";
+            TempData["Error"] = "Vui lòng chọn mức độ và mô tả hư hỏng khi báo hỏng.";
             return RedirectToAction(nameof(Index));
         }
-        if (images.Count > SoAnhToiDa)
-        {
-            TempData["Error"] = $"Chỉ được tải tối đa {SoAnhToiDa} ảnh mỗi lần.";
-            return RedirectToAction(nameof(Index));
-        }
-        var valid = new List<(IFormFile File, string Extension)>();
-        foreach (var image in images)
-        {
-            var extension = image.Length is > 0 and <= AnhBaoTriStore.KichThuocToiDa ? await AnhBaoTriStore.NhanDangAsync(image) : null;
-            if (extension == null)
-            {
-                TempData["Error"] = $"Ảnh {image.FileName} không hợp lệ. Chỉ nhận JPG, PNG, WEBP tối đa 5 MB.";
-                return RedirectToAction(nameof(Index));
-            }
-            valid.Add((image, extension));
-        }
 
-        // Gọi API Backend thay vì sửa DB trực tiếp: API đã có sẵn kiểm tra
-        // "thiết bị đang thuê chưa nhận lại" / "đang giữ cho hợp đồng chờ bàn giao".
-        var token = HttpContext.Session.GetString("AccessToken");
-        if (string.IsNullOrWhiteSpace(token)) return RedirectToAction("Login", "Auth");
-        try
-        {
-            using var client = _clients.CreateClient("RentalCameraApi");
-            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
-            var tinhTrangGui = string.IsNullOrWhiteSpace(tinhTrang) ? null : tinhTrang.Trim();
+        var tinhTrangGui = string.IsNullOrWhiteSpace(tinhTrang) ? null : tinhTrang.Trim();
+        var phieuMo = phieuMoDs.FirstOrDefault(x => x.TrangThai is "MOI_TAO" or "DANG_XU_LY")?.MaPhieuBaoTri;
+        bool ok; string loi;
 
-            // Phiếu bảo trì lưu ở DB qua API /api/bao-tri:
-            //  - đưa máy vào bảo trì  -> tạo phiếu (API tự chuyển máy sang BAO_TRI)
-            //  - máy đang bảo trì chuyển sang Sẵn sàng / Hỏng / Ngừng kinh doanh -> hoàn tất phiếu đang mở
-            //  - các trường hợp còn lại đổi trạng thái như cũ
-            var phieuMo = device.TrangThai == "BAO_TRI" ? await PhieuDangMoAsync(client, id) : null;
-            HttpResponseMessage response;
-            if (status == "BAO_TRI" && device.TrangThai != "BAO_TRI")
+        if (status == "BAO_TRI" && device.TrangThai != "BAO_TRI")
+        {
+            // Đưa vào bảo trì = tạo phiếu (API tự chuyển máy sang BAO_TRI)
+            (ok, loi, _) = await Api.GuiAsync(HttpMethod.Post, "api/bao-tri", new
             {
-                response = await client.PostAsJsonAsync("api/bao-tri", new
+                MaThietBi = id,
+                MoTaLoi = NhanHienThi.Ma(tinhTrangGui ?? device.TinhTrang) is { Length: > 0 } moTa && moTa != "—" ? moTa : "Bảo trì thiết bị",
+                ChiPhiDuKien = (decimal?)null,
+                GhiChu = (string?)null
+            });
+            if (ok && tinhTrangGui != null)
+                await Api.GuiAsync(HttpMethod.Put, $"api/thiet-bi/{Uri.EscapeDataString(id)}/trang-thai", new { TrangThai = "BAO_TRI", TinhTrang = tinhTrangGui });
+        }
+        else if (status == "HONG")
+        {
+            // Đang có phiếu bảo trì: kết thúc phiếu với kết quả Hỏng, rồi ghi nhận hư hỏng gắn với phiếu
+            ok = true; loi = "";
+            if (phieuMo != null)
+                (ok, loi, _) = await Api.GuiAsync(HttpMethod.Put, $"api/bao-tri/{Uri.EscapeDataString(phieuMo)}/hoan-tat", new
                 {
-                    MaThietBi = id,
-                    MoTaLoi = NhanHienThi.Ma(tinhTrangGui ?? device.TinhTrang) is { Length: > 0 } moTa ? moTa : "Bảo trì thiết bị",
-                    ChiPhiDuKien = (decimal?)null,
-                    GhiChu = (string?)null
+                    ChiPhiThucTe = 0m, TrangThaiThietBi = "HONG", TinhTrangThietBi = tinhTrangGui, GhiChu = (string?)null
                 });
-                // Phiếu không lưu tình trạng máy: cập nhật thêm tình trạng (máy đã ở BAO_TRI)
-                if (response.IsSuccessStatusCode && tinhTrangGui != null)
+            if (ok)
+                (ok, loi, _) = await Api.GuiAsync(HttpMethod.Post, $"api/thiet-bi/{Uri.EscapeDataString(id)}/hu-hong", new
                 {
-                    using var capNhat = await client.PutAsJsonAsync($"api/thiet-bi/{Uri.EscapeDataString(id)}/trang-thai",
-                        new { TrangThai = "BAO_TRI", TinhTrang = tinhTrangGui });
-                }
-            }
-            else if (phieuMo != null && status is "SAN_SANG" or "HONG" or "NGUNG_KINH_DOANH" or "DU_PHONG")
-            {
-                // API chỉ cho hoàn tất sang Sẵn sàng/Hỏng/Ngừng: chuyển dự phòng thì hoàn tất về Sẵn sàng rồi đổi tiếp
-                response = await client.PutAsJsonAsync($"api/bao-tri/{Uri.EscapeDataString(phieuMo)}/hoan-tat", new
-                {
-                    ChiPhiThucTe = 0m,
-                    TrangThaiThietBi = status == "DU_PHONG" ? "SAN_SANG" : status,
-                    TinhTrangThietBi = tinhTrangGui,
-                    GhiChu = (string?)null
+                    MoTa = moTaHuHong!.Trim(), MucDo = mucDo, ChiPhiSuaChua = Math.Max(0, chiPhiSua ?? 0), MaPhieuBaoTri = phieuMo
                 });
-                if (response.IsSuccessStatusCode && status == "DU_PHONG")
-                {
-                    response.Dispose();
-                    response = await client.PutAsJsonAsync($"api/thiet-bi/{Uri.EscapeDataString(id)}/trang-thai",
-                        new { TrangThai = "DU_PHONG", TinhTrang = tinhTrangGui });
-                }
-            }
-            else
-            {
-                response = await client.PutAsJsonAsync(
-                    $"api/thiet-bi/{Uri.EscapeDataString(id)}/trang-thai",
-                    new { TrangThai = status, TinhTrang = tinhTrangGui });
-            }
-            using var phanHoi = response;
-
-            if (response.IsSuccessStatusCode)
-            {
-                if (device.TrangThai != status)
-                    BaoTriDinhKy.Ghi(_environment.ContentRootPath, device.MaThietBi, device.TrangThai, status,
-                        string.IsNullOrWhiteSpace(tinhTrang) ? device.TinhTrang : tinhTrang.Trim(), HttpContext.Session.GetString("User"));
-                foreach (var (file, extension) in valid)
-                    await AnhBaoTriStore.LuuAsync(_environment.ContentRootPath, device.MaThietBi, file, extension);
-                TempData["Ok"] = valid.Count > 0
-                    ? $"Đã cập nhật tình trạng bảo trì và lưu {valid.Count} ảnh."
-                    : "Đã cập nhật tình trạng bảo trì.";
-            }
-            else TempData["Error"] = await ReadApiError(response);
         }
-        catch (HttpRequestException)
+        else if (phieuMo != null && status is "SAN_SANG" or "NGUNG_KINH_DOANH" or "DU_PHONG")
         {
-            TempData["Error"] = "Không kết nối được hệ thống. Vui lòng thử lại sau.";
+            // API chỉ cho hoàn tất sang Sẵn sàng/Hỏng/Ngừng: chuyển dự phòng thì hoàn tất về Sẵn sàng rồi đổi tiếp
+            (ok, loi, _) = await Api.GuiAsync(HttpMethod.Put, $"api/bao-tri/{Uri.EscapeDataString(phieuMo)}/hoan-tat", new
+            {
+                ChiPhiThucTe = 0m,
+                TrangThaiThietBi = status == "DU_PHONG" ? "SAN_SANG" : status,
+                TinhTrangThietBi = tinhTrangGui,
+                GhiChu = (string?)null
+            });
+            if (ok && status == "DU_PHONG")
+                (ok, loi, _) = await Api.GuiAsync(HttpMethod.Put, $"api/thiet-bi/{Uri.EscapeDataString(id)}/trang-thai", new { TrangThai = "DU_PHONG", TinhTrang = tinhTrangGui });
         }
+        else
+        {
+            (ok, loi, _) = await Api.GuiAsync(HttpMethod.Put, $"api/thiet-bi/{Uri.EscapeDataString(id)}/trang-thai",
+                new { TrangThai = status, TinhTrang = tinhTrangGui });
+        }
+
+        TempData[ok ? "Ok" : "Error"] = ok ? (status == "HONG" ? "Đã ghi nhận hư hỏng thiết bị." : "Đã cập nhật tình trạng bảo trì.") : loi;
         return RedirectToAction(nameof(Index));
-    }
-
-    /// <summary>Xem ảnh báo hỏng: Admin mọi chi nhánh, nhân viên chỉ thiết bị chi nhánh mình.</summary>
-    [HttpGet]
-    public async Task<IActionResult> Anh(string id, string ten)
-    {
-        var device = await _db.ThietBi.AsNoTracking().FirstOrDefaultAsync(x => x.MaThietBi == id);
-        if (device == null) return NotFound();
-        if (!DuocThaoTacChiNhanh(device.MaCuaHang)) return KhongCoQuyen("Thiết bị này thuộc chi nhánh khác.");
-
-        var path = AnhBaoTriStore.DuongDan(_environment.ContentRootPath, device.MaThietBi, ten ?? "");
-        if (path == null) return NotFound();
-        var type = Path.GetExtension(path) switch { ".png" => "image/png", ".webp" => "image/webp", _ => "image/jpeg" };
-        return PhysicalFile(path, type);
     }
 
     public sealed record PhieuBaoTriVM(string MaPhieuBaoTri, string MaThietBi, string MaCuaHang, string MoTaLoi,
         string TrangThai, decimal? ChiPhiThucTe, DateTime ThoiGianTao, DateTime? ThoiGianHoanTat);
-
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
-
-    /// <summary>Mã phiếu bảo trì chưa kết thúc (MOI_TAO / DANG_XU_LY) của thiết bị; null nếu không có.</summary>
-    private static async Task<string?> PhieuDangMoAsync(HttpClient client, string maThietBi)
-    {
-        var ds = await DocPhieuAsync(client, "maThietBi=" + Uri.EscapeDataString(maThietBi));
-        return ds?.FirstOrDefault(x => x.TrangThai is "MOI_TAO" or "DANG_XU_LY")?.MaPhieuBaoTri;
-    }
-
-    private static async Task<List<PhieuBaoTriVM>?> DocPhieuAsync(HttpClient client, string query)
-    {
-        try
-        {
-            using var response = await client.GetAsync("api/bao-tri?" + query);
-            if (!response.IsSuccessStatusCode) return null;
-            return await response.Content.ReadFromJsonAsync<List<PhieuBaoTriVM>>(Json);
-        }
-        catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException)
-        {
-            return null;
-        }
-    }
-
-    internal static async Task<string> ReadApiError(HttpResponseMessage response)
-    {
-        if (response.StatusCode == System.Net.HttpStatusCode.Forbidden) return "Bạn không có quyền với thiết bị này.";
-        var body = await response.Content.ReadAsStringAsync();
-        try
-        {
-            using var json = JsonDocument.Parse(body);
-            if (json.RootElement.TryGetProperty("loi", out var message)) return message.GetString() ?? body;
-        }
-        catch (JsonException) { }
-        return "Hệ thống chưa xử lý được yêu cầu. Vui lòng thử lại sau.";
-    }
 }

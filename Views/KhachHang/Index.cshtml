@@ -58,6 +58,14 @@
                     Chờ duyệt giấy tờ (@ViewBag.SoKhachChoDuyet)
                 </button>
 
+                <button type="submit"
+                        name="khongDen"
+                        value="true"
+                        class="btn @(ViewBag.KhongDen == true ? "btn-danger" : "btn-outline-danger") text-nowrap">
+                    <i class="bi bi-person-x"></i>
+                    Không đến nhận máy (@ViewBag.SoKhachKhongDen)
+                </button>
+
                 <a asp-action="Index"
                    class="btn btn-outline-primary">
 
@@ -121,6 +129,11 @@
                                         @if ((ViewBag.KhachChoDuyet as List<string>)?.Contains(customer.MaKhachThue) == true)
                                         {
                                             <span class="badge text-bg-warning d-block mt-1">Chờ duyệt giấy tờ</span>
+                                        }
+                                        @{ var soLanKhongDen = (ViewBag.SoLanKhongDen as Dictionary<string, int>)?.GetValueOrDefault(customer.MaKhachThue) ?? 0; }
+                                        @if (soLanKhongDen > 0)
+                                        {
+                                            <div class="mt-1"><partial name="_TagKhongDen" model="soLanKhongDen" /></div>
                                         }
                                     </div>
 

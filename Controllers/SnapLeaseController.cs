@@ -1,9 +1,7 @@
-using System.Net.Http.Headers;
+﻿using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
-using RentalCamera.Data;
 using RentalCamera.Services;
 
 namespace RentalCamera.Controllers;
@@ -16,13 +14,11 @@ public class SnapLeaseController : BaseController
     return new[] { "ADMIN", "NHAN_VIEN" };
 }
     private readonly IHttpClientFactory _factory;
-    private readonly RentalCameraDbContext _db;
     private readonly IWebHostEnvironment _environment;
     private readonly ILogger<SnapLeaseController> _logger;
-    public SnapLeaseController(IHttpClientFactory factory, RentalCameraDbContext db, IWebHostEnvironment environment, ILogger<SnapLeaseController> logger)
+    public SnapLeaseController(IHttpClientFactory factory, IWebHostEnvironment environment, ILogger<SnapLeaseController> logger)
     {
         _factory = factory;
-        _db = db;
         _environment = environment;
         _logger = logger;
     }
@@ -59,14 +55,15 @@ public class SnapLeaseController : BaseController
                                doc.RootElement.TryGetProperty("maThietBi", out var danhSach) && danhSach.ValueKind == JsonValueKind.Array
                     ? danhSach.EnumerateArray().Select(x => x.GetString() ?? "").ToList()
                     : new List<string>();
-                var denHan = await BaoTriDinhKy.MayDenHanAsync(_db, _environment.ContentRootPath, dangChon);
+                var (lichThue, phieuBaoTri) = await BaoTriDinhKy.DocAsync(base.Api);
+                var denHan = BaoTriDinhKy.MayDenHan(lichThue, phieuBaoTri, dangChon);
                 if (denHan.Count > 0)
                     return Conflict(new { loi = $"{string.Join(", ", denHan)} đã đủ {BaoTriDinhKy.SoLanThueToiDa} lần cho thuê, cần bảo trì trước khi cho thuê tiếp." });
             }
 
             // Khách chọn thanh toán tại cửa hàng thì nhân viên không được hủy hợp đồng
             if (parts.Length == 4 && parts[1] == "hop-dong" && parts[3] == "huy-truc-tiep" &&
-                await _db.ThanhToan.AsNoTracking().AnyAsync(x => x.MaHopDong == parts[2] && x.PhuongThuc == "TIEN_MAT" &&
+                (await DocThanhToanAsync(parts[2])).Any(x => x.PhuongThuc == "TIEN_MAT" &&
                     (x.LoaiThanhToan == "TIEN_COC" || x.LoaiThanhToan == "TIEN_THUE") && x.TrangThai != "THAT_BAI"))
                 return Conflict(new { loi = "Khách chọn thanh toán tại cửa hàng nên hợp đồng không được hủy." });
 
@@ -119,24 +116,14 @@ public class SnapLeaseController : BaseController
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> XoaAnhBienBan(string ma)
     {
-        var anh = await _db.AnhBienBan.FirstOrDefaultAsync(x => x.MaAnhBienBan == ma);
-        if (anh == null) return NotFound(new { loi = "Ảnh không còn trên hệ thống." });
-
-        var hopDong = await (from ct in _db.ChiTietHopDong.AsNoTracking()
-                             join h in _db.HopDong.AsNoTracking() on ct.MaHopDong equals h.MaHopDong
-                             where ct.MaChiTietHopDong == anh.MaChiTietHopDong
-                             select new { h.MaHopDong, h.MaCuaHang, h.TrangThai })
-                            .FirstOrDefaultAsync();
-        if (hopDong == null) return NotFound(new { loi = "Không tìm thấy hợp đồng của ảnh này." });
-        if (!DuocThaoTacChiNhanh(hopDong.MaCuaHang)) return StatusCode(403, new { loi = "Hợp đồng này thuộc chi nhánh khác." });
-        if (!CoTheXoaAnh(anh.Loai, hopDong.TrangThai))
-            return Conflict(new { loi = "Chỉ xóa được ảnh bàn giao khi hợp đồng chưa nhận trả." });
-
-        _db.AnhBienBan.Remove(anh);
-        await _db.SaveChangesAsync();
-        _logger.LogInformation("{User} đã xóa ảnh biên bản {Ma} ({Url}) của hợp đồng {HopDong}.",
-            HttpContext.Session.GetString("User"), anh.MaAnhBienBan, anh.DuongDanAnh, hopDong.MaHopDong);
-        return Ok(new { ma = anh.MaAnhBienBan });
+        // Backend kiểm tra quyền theo chi nhánh và chỉ cho xóa ảnh bàn giao trước khi nhận trả
+        var (ok, loi, status) = await base.Api.GuiAsync(HttpMethod.Delete, $"api/anh-bien-ban/{Uri.EscapeDataString(ma ?? "")}");
+        if (ok)
+        {
+            _logger.LogInformation("{User} đã xóa ảnh biên bản {Ma}.", HttpContext.Session.GetString("User"), ma);
+            return Ok(new { ma });
+        }
+        return StatusCode((int?)status ?? 503, new { loi });
     }
 
     public static bool CoTheXoaAnh(string loai, string trangThaiHopDong) =>
@@ -159,23 +146,31 @@ public class SnapLeaseController : BaseController
         catch (HttpRequestException) { return StatusCode(503); }
     }
 
+    private async Task<List<RentalCamera.Models.ThanhToan>> DocThanhToanAsync(string maHopDong)
+    {
+        try { return await base.Api.GetAsync<List<RentalCamera.Models.ThanhToan>>($"api/hop-dong/{Uri.EscapeDataString(maHopDong)}/thanh-toan"); }
+        catch (ApiException) { return new(); }
+    }
+
     private async Task ChuyenMayDenHanSangBaoTri(string maHopDong)
     {
-        var mayTrongHopDong = await _db.ChiTietHopDong.AsNoTracking()
-            .Where(x => x.MaHopDong == maHopDong).Select(x => x.MaThietBi).ToListAsync();
-        var denHan = await BaoTriDinhKy.MayDenHanAsync(_db, _environment.ContentRootPath, mayTrongHopDong);
+        var hopDong = await base.Api.TimAsync<ApiDto.HopDongChiTietGonApi>($"api/hop-dong/{Uri.EscapeDataString(maHopDong)}");
+        var mayTrongHopDong = hopDong?.ChiTiet.Select(x => x.MaThietBi).ToList() ?? new List<string>();
+        var (lichThue, phieuBaoTri) = await BaoTriDinhKy.DocAsync(base.Api);
+        var denHan = BaoTriDinhKy.MayDenHan(lichThue, phieuBaoTri, mayTrongHopDong);
         var daChuyen = new List<string>();
         var khongChuyenDuoc = new List<string>();
         foreach (var ma in denHan)
         {
-            var trangThai = await _db.ThietBi.AsNoTracking().Where(x => x.MaThietBi == ma).Select(x => x.TrangThai).FirstOrDefaultAsync();
+            var trangThai = (await base.Api.TimAsync<ApiDto.ThietBiApi>($"api/thiet-bi/{Uri.EscapeDataString(ma)}"))?.TrangThai;
             if (trangThai != "SAN_SANG") continue; // máy có vấn đề đã được Backend chuyển Bảo trì
-            using var response = await Client().PutAsJsonAsync($"api/thiet-bi/{Uri.EscapeDataString(ma)}/trang-thai",
-                new { TrangThai = "BAO_TRI", TinhTrang = BaoTriDinhKy.TinhTrangTuDong });
-            if (response.IsSuccessStatusCode)
+            // Tạo phiếu bảo trì: Backend chuyển máy sang Bảo trì, hoàn tất phiếu là mốc đếm lại số lần thuê
+            var (taoPhieu, _, _) = await base.Api.GuiAsync(HttpMethod.Post, "api/bao-tri", new
             {
-                BaoTriDinhKy.Ghi(_environment.ContentRootPath, ma, "SAN_SANG", "BAO_TRI", BaoTriDinhKy.TinhTrangTuDong,
-                    HttpContext.Session.GetString("User"), tuDong: true);
+                MaThietBi = ma, MoTaLoi = BaoTriDinhKy.TinhTrangTuDong, ChiPhiDuKien = (decimal?)null, GhiChu = (string?)null
+            });
+            if (taoPhieu)
+            {
                 daChuyen.Add(ma);
             }
             else khongChuyenDuoc.Add(ma);

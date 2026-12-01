@@ -1,0 +1,300 @@
+﻿@{
+    ViewData["Title"] = "Tin nhắn khách hàng";
+    var laAdmin = ViewBag.IsAdmin == true;
+    var chiNhanh = ViewBag.ChiNhanh as Dictionary<string, string> ?? new();
+    var nhanVien = ViewBag.NhanVien as Dictionary<string, string> ?? new();
+}
+<style>
+    .chat-page { display: grid; grid-template-columns: minmax(0, 320px) minmax(0, 1fr); border: 1px solid #e2ecfa; border-radius: 15px; background: #fff; overflow: hidden; height: calc(100vh - 230px); min-height: 480px; }
+    .chat-list { border-right: 1px solid #e2ecfa; display: flex; flex-direction: column; min-height: 0; }
+    .chat-tools { padding: 12px; display: flex; flex-direction: column; gap: 8px; border-bottom: 1px solid #e2ecfa; }
+    .chat-filters { display: flex; gap: 6px; flex-wrap: wrap; }
+    .chat-filters button { font-size: 12px; padding: 3px 10px; border-radius: 999px; border: 1px solid #cbdffb; background: #fff; color: #0875f9; }
+    .chat-filters button.on { background: #0875f9; color: #fff; border-color: #0875f9; }
+    .chat-items { overflow-y: auto; flex: 1; }
+    .chat-item { display: flex; gap: 10px; padding: 10px 12px; border-bottom: 1px solid #f0f4fa; cursor: pointer; align-items: center; width: 100%; background: none; border-left: 0; border-right: 0; border-top: 0; text-align: left; }
+    .chat-item:hover, .chat-item.on { background: #f3f8ff; }
+    .chat-avatar { width: 36px; height: 36px; border-radius: 50%; background: #e6f1ff; color: #0875f9; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 13px; flex: none; }
+    .chat-item-body { min-width: 0; flex: 1; }
+    .chat-item-name { font-weight: 700; font-size: 13px; color: #102e54; margin: 0; }
+    .chat-item-last { font-size: 12px; color: #7a8ba5; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .chat-tag { display: inline-block; font-size: 11px; border-radius: 6px; padding: 0 6px; background: #eef0ff; color: #4a43b8; margin-top: 2px; }
+    .chat-unread { background: #ffe4e4; color: #c62828; font-size: 11px; font-weight: 700; border-radius: 999px; padding: 1px 7px; flex: none; }
+    .chat-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+    .chat-head { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid #e2ecfa; }
+    .chat-thread { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 6px; background: #fafcff; }
+    .chat-msg { max-width: 75%; padding: 8px 12px; border-radius: 12px; font-size: 13px; line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; }
+    .chat-msg.khach { align-self: flex-start; background: #eef2f7; color: #17375e; }
+    .chat-msg.cua-hang { align-self: flex-end; background: #e6f1ff; color: #0b4f9e; }
+    .chat-msg.admin { align-self: flex-end; background: #e4f7ec; color: #0b6b3a; }
+    .chat-meta { font-size: 11px; opacity: .8; margin-top: 2px; }
+    .chat-day { align-self: center; font-size: 11px; color: #8a9ab0; margin: 6px 0; }
+    .chat-form { padding: 10px 14px; border-top: 1px solid #e2ecfa; }
+    .chat-empty { margin: auto; text-align: center; color: #8a9ab0; font-size: 14px; padding: 20px; }
+    @@media (max-width: 860px) { .chat-page { grid-template-columns: 1fr; height: auto; } .chat-list { max-height: 300px; } .chat-main { min-height: 480px; } }
+</style>
+
+<div class="page-head">
+    <div>
+        <h1>Tin nhắn khách hàng</h1>
+        <p>@(laAdmin ? "Xem và trả lời khách hàng ở tất cả chi nhánh." : "Trả lời khách hàng thuộc chi nhánh của bạn.")</p>
+    </div>
+</div>
+
+@Html.AntiForgeryToken()
+<div class="chat-page" id="chat-page"
+     data-admin="@(laAdmin ? "1" : "0")"
+     data-me="@ViewBag.MaTaiKhoan"
+     data-khach="@ViewBag.KhachChon"
+     data-chi-nhanh='@Html.Raw(System.Text.Json.JsonSerializer.Serialize(chiNhanh))'
+     data-nhan-vien='@Html.Raw(System.Text.Json.JsonSerializer.Serialize(nhanVien))'
+     data-url-list="@Url.Action("HoiThoai")"
+     data-url-thread="@Url.Action("Khach")"
+     data-url-send="@Url.Action("Gui")"
+     data-url-read="@Url.Action("DaDoc")"
+     data-url-profile="@Url.Action("Details", "KhachHang")">
+
+    <div class="chat-list">
+        <div class="chat-tools">
+            <input type="search" id="chat-search" class="form-control form-control-sm" placeholder="Tìm tên, số điện thoại" aria-label="Tìm khách hàng" />
+            @if (laAdmin)
+            {
+                <select id="chat-branch" class="form-select form-select-sm" aria-label="Lọc khách theo chi nhánh">
+                    <option value="">Tất cả chi nhánh</option>
+                    @foreach (var c in chiNhanh.OrderBy(x => x.Value))
+                    {
+                        <option value="@c.Key">@c.Value</option>
+                    }
+                </select>
+            }
+            <div class="chat-filters" role="group" aria-label="Lọc hội thoại">
+                <button type="button" data-filter="co-tin" class="on">Có tin nhắn</button>
+                <button type="button" data-filter="chua-tra-loi">Chưa trả lời</button>
+                <button type="button" data-filter="tat-ca">Tất cả khách</button>
+            </div>
+        </div>
+        <div class="chat-items" id="chat-items" aria-live="polite">
+            <div class="chat-empty">Đang tải hội thoại...</div>
+        </div>
+    </div>
+
+    <div class="chat-main">
+        <div class="chat-head" id="chat-head" hidden>
+            <div class="chat-avatar" id="chat-head-avatar"></div>
+            <div>
+                <p class="chat-item-name" id="chat-head-name"></p>
+                <p class="chat-item-last" id="chat-head-sub"></p>
+            </div>
+            <a id="chat-head-profile" class="btn btn-sm btn-outline-primary ms-auto">Xem hồ sơ khách</a>
+        </div>
+        <div class="chat-thread" id="chat-thread">
+            <div class="chat-empty">Chọn một khách hàng để xem tin nhắn.</div>
+        </div>
+        <form class="chat-form" id="chat-form" hidden>
+            <div class="d-flex gap-2">
+                <textarea id="chat-input" class="form-control" rows="2" maxlength="1000" required
+                          placeholder="@(laAdmin ? "Trả lời với tư cách Quản trị viên" : "Nhập tin nhắn trả lời khách")" aria-label="Nội dung tin nhắn"></textarea>
+                <button type="submit" class="btn btn-primary" aria-label="Gửi"><i class="bi bi-send"></i></button>
+            </div>
+            <div class="d-flex justify-content-between mt-1">
+                <small class="text-muted">Tối đa 1000 ký tự. Không gửi CCCD, OTP, mật khẩu qua tin nhắn.</small>
+                <small id="chat-error" class="text-danger" role="alert"></small>
+            </div>
+        </form>
+    </div>
+</div>
+
+@section Scripts {
+<script>
+(() => {
+    const page = document.getElementById('chat-page');
+    const laAdmin = page.dataset.admin === '1';
+    const me = page.dataset.me;
+    const chiNhanh = JSON.parse(page.dataset.chiNhanh || '{}');
+    const nhanVien = JSON.parse(page.dataset.nhanVien || '{}');
+    const token = document.querySelector('input[name="__RequestVerificationToken"]')?.value || '';
+    const $ = id => document.getElementById(id);
+    const items = $('chat-items'), thread = $('chat-thread'), form = $('chat-form'), input = $('chat-input'), err = $('chat-error');
+    let hoiThoai = [], chon = page.dataset.khach || null, loc = 'co-tin', tinNhan = [], dangTai = false, daMo = false;
+
+    // Backend lưu giờ UTC; chuỗi không có múi giờ thì coi là UTC
+    const ngay = s => s ? new Date(/[zZ]|[+-]\d\d:\d\d$/.test(s) ? s : s + 'Z') : null;
+    const gio = d => d.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+    const ngayStr = d => d.toLocaleDateString('vi-VN');
+    const ten = h => h.hoTen || h.maKhachThue;
+    const chuCai = h => (ten(h).trim().split(/\s+/).slice(-1)[0] || '?').slice(0, 2).toUpperCase();
+    const el = (tag, attrs = {}, ...kids) => {
+        const e = document.createElement(tag);
+        Object.entries(attrs).forEach(([k, v]) => k === 'text' ? e.textContent = v : k === 'class' ? e.className = v : e.setAttribute(k, v));
+        kids.flat().filter(Boolean).forEach(k => e.append(k));
+        return e;
+    };
+
+    function nguoiGui(m) {
+        if (m.laKhach) return null;
+        if (m.nguoiGui === me) return 'Bạn';
+        if (!m.maCuaHang) return 'Quản trị viên' + (nhanVien[m.nguoiGui] ? ' · ' + nhanVien[m.nguoiGui] : '');
+        const ch = chiNhanh[m.maCuaHang] || m.maCuaHang;
+        return (nhanVien[m.nguoiGui] ? nhanVien[m.nguoiGui] + ' · ' : 'Nhân viên · ') + ch;
+    }
+
+    async function api(url, opts = {}) {
+        const res = await fetch(url, { headers: { 'Accept': 'application/json', 'RequestVerificationToken': token, ...(opts.body ? { 'Content-Type': 'application/json' } : {}) }, ...opts });
+        if (res.status === 401) { location.href = '/Auth/Login'; throw new Error('Phiên đăng nhập đã hết hạn.'); }
+        let data = null;
+        try { data = await res.json(); } catch { }
+        if (!res.ok) throw new Error(data?.loi || (typeof data === 'string' ? data : 'Hệ thống chưa xử lý được yêu cầu.'));
+        return data;
+    }
+
+    function veDanhSach() {
+        const q = $('chat-search').value.trim().toLowerCase();
+        const branch = laAdmin ? $('chat-branch').value : '';
+        let ds = hoiThoai.filter(h => !q || ten(h).toLowerCase().includes(q) || (h.soDienThoai || '').includes(q));
+        if (loc === 'co-tin') ds = ds.filter(h => h.tinNhanCuoi);
+        if (loc === 'chua-tra-loi') ds = ds.filter(h => h.tinNhanCuoi && h.tinNhanCuoi.laKhach);
+        items.replaceChildren(...(ds.length ? ds.map(h => {
+            const last = h.tinNhanCuoi;
+            const btn = el('button', { type: 'button', class: 'chat-item' + (h.maKhachThue === chon ? ' on' : '') },
+                el('div', { class: 'chat-avatar', text: chuCai(h) }),
+                el('div', { class: 'chat-item-body' },
+                    el('p', { class: 'chat-item-name', text: ten(h) }),
+                    el('p', { class: 'chat-item-last', text: last ? (last.laKhach ? '' : 'Cửa hàng: ') + last.noiDung : 'Chưa có tin nhắn' }),
+                    laAdmin && last && last.maCuaHang ? el('span', { class: 'chat-tag', text: chiNhanh[last.maCuaHang] || last.maCuaHang }) : null),
+                h.soChuaDoc > 0 ? el('span', { class: 'chat-unread', text: h.soChuaDoc }) : null);
+            btn.addEventListener('click', () => moHoiThoai(h.maKhachThue));
+            return btn;
+        }) : [el('div', { class: 'chat-empty', text: hoiThoai.length ? 'Không có hội thoại phù hợp.' : 'Chưa có khách hàng nào.' })]));
+    }
+
+    async function taiDanhSach() {
+        try {
+            // Admin lọc chi nhánh bằng tham số maCuaHang của API (khách có hợp đồng hoặc giữ chỗ tại chi nhánh)
+            const branch = laAdmin ? $('chat-branch').value : '';
+            hoiThoai = await api(page.dataset.urlList + (branch ? '?maCuaHang=' + encodeURIComponent(branch) : '')) || [];
+            if (chon && !hoiThoai.some(h => h.maKhachThue === chon)) chon = null;
+            veDanhSach();
+            if (chon && !daMo) { daMo = true; moHoiThoai(chon); }
+        } catch (e) { items.replaceChildren(el('div', { class: 'chat-empty', text: e.message })); }
+    }
+
+    function veTinNhan(giuCuoi) {
+        const xuong = giuCuoi || thread.scrollHeight - thread.scrollTop - thread.clientHeight < 60;
+        const nodes = [];
+        if (tinNhan.length >= 50) {
+            const more = el('button', { type: 'button', class: 'btn btn-sm btn-link align-self-center', text: 'Tải tin cũ hơn' });
+            more.addEventListener('click', taiCuHon);
+            nodes.push(more);
+        }
+        let ngayTruoc = '';
+        tinNhan.forEach(m => {
+            const d = ngay(m.guiLucUtc);
+            if (ngayStr(d) !== ngayTruoc) { ngayTruoc = ngayStr(d); nodes.push(el('div', { class: 'chat-day', text: ngayTruoc })); }
+            const ai = nguoiGui(m);
+            const meta = m.laKhach ? gio(d) : `${gio(d)} · ${ai} · ${m.daDocLucUtc ? 'Đã xem' : 'Chưa xem'}`;
+            nodes.push(el('div', { class: 'chat-msg ' + (m.laKhach ? 'khach' : (m.maCuaHang ? 'cua-hang' : 'admin')) },
+                m.noiDung, el('div', { class: 'chat-meta', text: meta })));
+        });
+        if (!nodes.length) nodes.push(el('div', { class: 'chat-empty', text: 'Chưa có tin nhắn. Hãy gửi lời chào khách.' }));
+        thread.replaceChildren(...nodes);
+        if (xuong) thread.scrollTop = thread.scrollHeight;
+    }
+
+    async function danhDauDaDoc() {
+        const h = hoiThoai.find(x => x.maKhachThue === chon);
+        if (!h || !tinNhan.some(m => m.laKhach && !m.daDocLucUtc)) return;
+        try {
+            await api(page.dataset.urlRead + '/' + encodeURIComponent(chon), { method: 'POST' });
+            h.soChuaDoc = 0;
+            veDanhSach();
+            window.slCapNhatChat?.();
+        } catch { }
+    }
+
+    async function moHoiThoai(id) {
+        chon = id;
+        const h = hoiThoai.find(x => x.maKhachThue === id);
+        history.replaceState(null, '', '?khach=' + encodeURIComponent(id));
+        $('chat-head').hidden = false; form.hidden = false; err.textContent = '';
+        $('chat-head-avatar').textContent = h ? chuCai(h) : '?';
+        $('chat-head-name').textContent = h ? ten(h) : id;
+        $('chat-head-sub').textContent = h ? [h.soDienThoai, h.maKhachThue].filter(Boolean).join(' · ') : id;
+        $('chat-head-profile').href = page.dataset.urlProfile + '/' + encodeURIComponent(id);
+        veDanhSach();
+        thread.replaceChildren(el('div', { class: 'chat-empty', text: 'Đang tải tin nhắn...' }));
+        try {
+            tinNhan = await api(page.dataset.urlThread + '/' + encodeURIComponent(id)) || [];
+            veTinNhan(true);
+            danhDauDaDoc();
+        } catch (e) { thread.replaceChildren(el('div', { class: 'chat-empty', text: e.message })); }
+    }
+
+    async function taiCuHon() {
+        if (dangTai || !tinNhan.length) return;
+        dangTai = true;
+        try {
+            const cu = await api(page.dataset.urlThread + '/' + encodeURIComponent(chon) + '?truoc=' + encodeURIComponent(ngay(tinNhan[0].guiLucUtc).toISOString())) || [];
+            const truocCao = thread.scrollHeight;
+            tinNhan = cu.concat(tinNhan);
+            veTinNhan(false);
+            thread.scrollTop = thread.scrollHeight - truocCao;
+        } catch (e) { err.textContent = e.message; }
+        dangTai = false;
+    }
+
+    async function lamMoiHoiThoai() {
+        if (!chon || dangTai) return;
+        try {
+            const moi = await api(page.dataset.urlThread + '/' + encodeURIComponent(chon)) || [];
+            const daCo = new Set(tinNhan.map(m => m.maTinNhan));
+            // Giữ các tin cũ đã tải thêm, thay phần mới nhất bằng dữ liệu vừa đọc (cập nhật trạng thái đã xem)
+            const cuHon = tinNhan.filter(m => !moi.some(x => x.maTinNhan === m.maTinNhan) && moi.length && ngay(m.guiLucUtc) < ngay(moi[0].guiLucUtc));
+            const thayDoi = moi.some(m => !daCo.has(m.maTinNhan)) || moi.some(m => tinNhan.find(x => x.maTinNhan === m.maTinNhan)?.daDocLucUtc !== m.daDocLucUtc);
+            if (thayDoi) { tinNhan = cuHon.concat(moi); veTinNhan(false); danhDauDaDoc(); }
+        } catch { }
+    }
+
+    form.addEventListener('submit', async e => {
+        e.preventDefault();
+        const noiDung = input.value.trim();
+        err.textContent = '';
+        if (!noiDung) { err.textContent = 'Nhập nội dung tin nhắn.'; return; }
+        const btn = form.querySelector('button[type="submit"]');
+        btn.disabled = true;
+        try {
+            const m = await api(page.dataset.urlSend + '/' + encodeURIComponent(chon), { method: 'POST', body: JSON.stringify({ noiDung }) });
+            if (m && m.maTinNhan) tinNhan.push(m);
+            input.value = '';
+            veTinNhan(true);
+            taiDanhSach();
+        } catch (ex) { err.textContent = ex.message; }
+        btn.disabled = false;
+        input.focus();
+    });
+    input.addEventListener('input', () => err.textContent = '');
+    input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); } });
+
+    $('chat-search').addEventListener('input', veDanhSach);
+    if (laAdmin) $('chat-branch').addEventListener('change', () => { items.replaceChildren(el('div', { class: 'chat-empty', text: 'Đang lọc theo chi nhánh...' })); taiDanhSach(); });
+    document.querySelectorAll('.chat-filters button').forEach(b => b.addEventListener('click', () => {
+        loc = b.dataset.filter;
+        document.querySelectorAll('.chat-filters button').forEach(x => x.classList.toggle('on', x === b));
+        veDanhSach();
+    }));
+
+    // Khách mở thẳng từ hồ sơ có thể chưa nhắn lần nào: hiện cả khách chưa có tin
+    if (chon) {
+        loc = 'tat-ca';
+        document.querySelectorAll('.chat-filters button').forEach(x => x.classList.toggle('on', x.dataset.filter === 'tat-ca'));
+    }
+    taiDanhSach();
+    // Tin nhắn mới được đẩy tức thời (sự kiện "sl-tuc-thoi" từ notifications.js); hỏi định kỳ chỉ còn để dự phòng
+    document.addEventListener('sl-tuc-thoi', e => {
+        const loai = e.detail?.loai;
+        if (loai === 'TIN_NHAN' || loai === 'KET_NOI_LAI') { taiDanhSach(); lamMoiHoiThoai(); }
+    });
+    setInterval(taiDanhSach, 30000);
+    setInterval(lamMoiHoiThoai, 15000);
+})();
+</script>
+}

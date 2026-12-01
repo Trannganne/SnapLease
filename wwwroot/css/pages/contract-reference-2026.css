@@ -30,3 +30,7 @@
 .contract-page .contract-drop{background:#f7faff;border-color:#8cb7f6}
 .contract-page .btn-primary{background:#075deb;border-color:#075deb}
 @media(max-width:700px){.sl-orders-page-heading{padding:18px!important}.sl-orders-unified-filter,.sl-orders-list-panel{padding:12px}.sl-contract-quicktabs{flex-wrap:nowrap;overflow-x:auto;padding-bottom:8px}.sl-contract-quicktab{white-space:nowrap}.contract-page .contract-heading{padding:17px}}
+
+/* Hợp đồng đã hủy: bước hủy và đối soát hủy tô đỏ */
+.contract-page .contract-step.cancelled .contract-step-number{background:#ffe9e9;color:#c62828;border-color:#c62828}
+.contract-page .contract-step.cancelled strong{color:#c62828}
