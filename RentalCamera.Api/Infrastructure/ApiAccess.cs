@@ -4,6 +4,8 @@ using RentalCamera.Api.Data;
 
 namespace RentalCamera.Api.Infrastructure;
 
+// Các hàm dùng chung để lấy danh tính từ JWT và kiểm tra phạm vi truy cập
+// theo khách hàng, nhân viên, chi nhánh và hợp đồng.
 public static class ApiAccess
 {
     public static string NewId(string prefix) =>
@@ -67,7 +69,11 @@ public static class ApiAccess
             TieuDe = title,
             NoiDung = content,
             ThoiGianGui = DateTime.UtcNow,
-            EventKey = $"{eventCode ?? type}:{targetType}:{targetId}",
+            // Khóa sự kiện phải phân biệt cả người nhận. Nếu một tin nhắn
+            // được gửi cho nhiều nhân viên cùng chi nhánh, mỗi nhân viên
+            // cần một thông báo riêng; nếu không sẽ vi phạm unique index
+            // UX_ThongBao_EventKey và API trả về 409.
+            EventKey = $"{accountId}:{eventCode ?? type}:{targetType}:{targetId}",
             DaDoc = false,
             EventCode = string.IsNullOrWhiteSpace(eventCode)
                 ? type
